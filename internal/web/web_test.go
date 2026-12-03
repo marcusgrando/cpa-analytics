@@ -28,6 +28,7 @@ func TestIndexMakesNoExternalRequests(t *testing.T) {
 		"https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
 		"https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
 		"https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
+		"https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
 		"https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota",
 		"https://api.kimi.com/coding/v1/usages",
 	} {

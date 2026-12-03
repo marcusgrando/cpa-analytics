@@ -5,8 +5,8 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import {
-  claudeWeight, codexWeight, parseClaudeUsage, parseCodexUsage,
-  parseAntigravityPlan, parseAntigravityUsage, parseAntigravityQuotaSummary, parseGeminiQuota, parseDevinSignals, parseKimiUsage, summarizeCredentialStatus,
+  claudeWeight, claudePlan, codexWeight, codexPlan, parseClaudeUsage, parseCodexUsage,
+  parseAntigravityPlan, parseAntigravityUsage, parseAntigravityQuotaSummary, parseGeminiPlan, parseGeminiQuota, parseDevinSignals, parseKimiUsage, summarizeCredentialStatus,
   accountWindows, poolWindow, pools, accountProblem, mapLimit, fmtDuration, parseClaudeSpend,
 } from './limits.js';
 
@@ -44,8 +44,21 @@ const codexWeeklyOnly = {
 describe('plan weights', () => {
   test('Claude weight comes from the organization rate limit tier', () => {
     expect(claudeWeight({ organization: { organization_type: 'claude_max', rate_limit_tier: 'default_claude_max_20x' } })).toBe(20);
+    expect(claudeWeight({ organization: { organization_type: 'claude_max', rate_limit_tier: 'default_claude_ultra' } })).toBe(10);
     expect(claudeWeight({ organization: { organization_type: 'claude_team', rate_limit_tier: 'default_claude_max_5x' } })).toBe(5);
     expect(claudeWeight({ account: { has_claude_pro: true }, organization: { rate_limit_tier: 'default_claude_ai' } })).toBe(1);
+  });
+
+  test('Claude plan separates Ultra, Max, Pro, Free and Team seats', () => {
+    expect(claudePlan({ organization: { organization_type: 'claude_max', rate_limit_tier: 'default_claude_ultra' } })).toBe('Ultra');
+    expect(claudePlan({ organization: { organization_type: 'claude_max', rate_limit_tier: 'default_claude_max_20x' } })).toBe('Max 20x');
+    expect(claudePlan({ organization: { organization_type: 'claude_max', rate_limit_tier: 'default_claude_max_5x' } })).toBe('Max 5x');
+    expect(claudePlan({ account: { has_claude_max: true }, organization: { rate_limit_tier: 'default_claude_ai' } })).toBe('Max');
+    expect(claudePlan({ account: { has_claude_pro: true }, organization: { rate_limit_tier: 'default_claude_ai' } })).toBe('Pro');
+    expect(claudePlan({ account: { has_claude_max: false, has_claude_pro: false } })).toBe('Free');
+    expect(claudePlan({ organization: { organization_type: 'claude_team', rate_limit_tier: 'default_claude_ai' } })).toBe('Team');
+    expect(claudePlan({ organization: { organization_type: 'claude_team', rate_limit_tier: 'default_claude_max_5x' } })).toBe('Team Premium');
+    expect(claudePlan(null)).toBe('');
   });
 
   test('an unknown Claude plan has no weight', () => {
@@ -53,14 +66,31 @@ describe('plan weights', () => {
     expect(claudeWeight(null)).toBeNull();
   });
 
-  test('Codex weight comes from the plan type', () => {
+  test('Codex weight and plan name cover current ChatGPT tiers', () => {
     expect(codexWeight('plus')).toBe(1);
     expect(codexWeight('prolite')).toBe(5);
     expect(codexWeight('pro')).toBe(20);
+    expect(codexWeight('promax')).toBe(50);
+    expect(codexWeight('self_serve_business_prolite')).toBe(5);
     // Business (formerly Team), Enterprise and Edu seats get Plus-level limits.
     for (const seat of ['business', 'team', 'enterprise', 'edu']) expect(codexWeight(seat)).toBe(1);
     expect(codexWeight('free')).toBeNull();
+    expect(codexWeight('go')).toBeNull();
     expect(codexWeight(undefined)).toBeNull();
+
+    expect(codexPlan('free')).toBe('Free');
+    expect(codexPlan('go')).toBe('Go');
+    expect(codexPlan('plus')).toBe('Plus');
+    expect(codexPlan('prolite')).toBe('Pro Lite');
+    expect(codexPlan('pro_lite')).toBe('Pro Lite');
+    expect(codexPlan('pro')).toBe('Pro');
+    expect(codexPlan('promax')).toBe('Pro 500');
+    expect(codexPlan('pro_max')).toBe('Pro 500');
+    expect(codexPlan('business')).toBe('Business');
+    expect(codexPlan('team')).toBe('Team');
+    expect(codexPlan('self_serve_business_prolite')).toBe('Business Premium');
+    expect(codexPlan('custom_tier')).toBe('custom_tier');
+    expect(codexPlan('')).toBe('');
   });
 });
 
@@ -295,8 +325,52 @@ describe('other providers', () => {
     expect(p).toEqual({ plan: 'Pro', weight: 5, windowMs: 5 * HOUR, credits: { amount: 125, min: 1 }, project: 'proj-1' });
   });
 
+  test('Antigravity separates Ultra 5x, Ultra 20x and Plus tiers', () => {
+    const u5 = parseAntigravityPlan({
+      currentTier: { id: 'free-tier' },
+      paidTier: { id: 'g1-ultra-lite-tier', name: 'Google AI Ultra' },
+    });
+    expect(u5).toEqual({ plan: 'Ultra 5x', weight: 25, windowMs: 5 * HOUR, credits: null, project: '' });
+
+    const u20 = parseAntigravityPlan({
+      currentTier: { id: 'free-tier' },
+      paidTier: { id: 'g1-ultra-tier', name: 'Google AI Ultra' },
+    });
+    expect(u20).toEqual({ plan: 'Ultra 20x', weight: 100, windowMs: 5 * HOUR, credits: null, project: '' });
+
+    const plus = parseAntigravityPlan({
+      currentTier: { id: 'free-tier' },
+      paidTier: { id: 'g1-plus-tier', name: 'Google AI Plus' },
+    });
+    expect(plus).toEqual({ plan: 'Plus', weight: 1, windowMs: 7 * DAY, credits: null, project: '' });
+  });
+
   test('Antigravity free tier refreshes weekly instead of every five hours', () => {
     expect(parseAntigravityPlan({ currentTier: { id: 'free-tier' } }).windowMs).toBe(7 * DAY);
+  });
+
+  test('Gemini CLI plan reads paidTier and currentTier from loadCodeAssist', () => {
+    expect(parseGeminiPlan({
+      currentTier: { id: 'free-tier' },
+      paidTier: { id: 'g1-ultra-lite-tier', name: 'Google AI Ultra' },
+      cloudaicompanionProject: 'proj-g1',
+    })).toEqual({ plan: 'Ultra 5x', project: 'proj-g1' });
+    expect(parseGeminiPlan({
+      currentTier: { id: 'free-tier' },
+      paidTier: { id: 'g1-ultra-tier', name: 'Google AI Ultra' },
+    })).toEqual({ plan: 'Ultra 20x', project: '' });
+    expect(parseGeminiPlan({
+      currentTier: { id: 'free-tier' },
+      paidTier: { id: 'g1-pro-tier', name: 'Google AI Pro' },
+    })).toEqual({ plan: 'Pro', project: '' });
+    expect(parseGeminiPlan({
+      currentTier: { id: 'free-tier' },
+      paidTier: { id: 'g1-plus-tier', name: 'Google AI Plus' },
+    })).toEqual({ plan: 'Plus', project: '' });
+    expect(parseGeminiPlan({ currentTier: { id: 'standard-tier', name: 'Gemini Code Assist' } })).toEqual({ plan: 'Standard', project: '' });
+    expect(parseGeminiPlan({ currentTier: { id: 'free-tier' } })).toEqual({ plan: 'Free', project: '' });
+    expect(parseGeminiPlan({ currentTier: { id: 'legacy-tier' } })).toEqual({ plan: 'Free', project: '' });
+    expect(parseGeminiPlan({})).toEqual({ plan: '', project: '' });
   });
 
   // Shapes from a live Pro account read at 2026-11-20T17:21:55Z.

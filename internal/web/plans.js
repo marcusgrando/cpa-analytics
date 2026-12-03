@@ -9,24 +9,47 @@ const PLAN_WEEK_DAYS = 7;
 const MIN_MEASURED_WEEKLY_PCT = 1;
 const LOW_SAMPLE_WEEKLY_PCT = 3;
 
-// Public list prices in USD per month for known subscription tiers. Users can
-// override any plan or account in plugin config (plan_costs) or in the Plans
-// tab for the current browser session.
+// Public monthly list prices in USD for known subscription tiers (rounded to
+// whole dollars). Users can override any plan or account in plugin config
+// (plan_costs) or in the Plans tab for the current browser session.
 const DEFAULT_PLAN_COSTS = {
+  'claude:free': 0,
   'claude:pro': 20,
+  'claude:max': 100,
   'claude:max 5x': 100,
   'claude:max 20x': 200,
+  'claude:ultra': 200,
+  'claude:team': 25,
+  'claude:team premium': 125,
+  'codex:free': 0,
+  'codex:go': 8,
   'codex:plus': 20,
   'codex:pro lite': 100,
   'codex:pro': 200,
+  'codex:pro 500': 500,
   'codex:business': 30,
+  'codex:business premium': 125,
   'codex:team': 30,
   'antigravity:free': 0,
+  'antigravity:plus': 5,
   'antigravity:pro': 20,
-  'antigravity:ultra': 250,
+  'antigravity:ultra 5x': 100,
+  'antigravity:ultra lite': 100,
+  'antigravity:ultra 20x': 200,
+  'antigravity:ultra': 200,
   'gemini:free': 0,
+  'gemini:plus': 5,
+  'gemini:pro': 20,
+  'gemini:ultra 5x': 100,
+  'gemini:ultra lite': 100,
+  'gemini:ultra 20x': 200,
+  'gemini:ultra': 200,
+  'devin:free': 0,
   'devin:core': 20,
-  'devin:team': 500,
+  'devin:pro': 20,
+  'devin:max': 200,
+  'devin:team': 80,
+  'devin:teams': 80,
 };
 
 function normProvider(provider) {

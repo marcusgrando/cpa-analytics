@@ -695,6 +695,7 @@ function forgetKey() {
   if (typeof expandedRequests !== 'undefined') expandedRequests.clear();
   claudeProfiles.clear();
   antigravityPlans.clear();
+  if (typeof geminiPlans !== 'undefined') geminiPlans.clear();
   if (typeof detectedPlans !== 'undefined') detectedPlans.clear();
   if (typeof healthLoaded !== 'undefined') healthLoaded = false;
   document.getElementById('health').replaceChildren();
@@ -1716,11 +1717,10 @@ const CLAUDE_HEADERS = { 'anthropic-beta': 'oauth-2025-04-20' };
 // The User-Agent CPA v8.0.71 sends as Antigravity Hub. Google leaves newer
 // model groups out of the answer for older clients.
 const ANTIGRAVITY_HEADERS = { 'Content-Type': 'application/json', 'User-Agent': 'antigravity/hub/2.29.0 (aidev_client; os_type=darwin; arch=arm64; cl=1013060670)' };
-const CLAUDE_PLANS = { 20: 'Max 20x', 5: 'Max 5x', 1: 'Pro' };
-const CODEX_PLANS = { plus: 'Plus', prolite: 'Pro Lite', pro: 'Pro' };
 // A plan rarely changes, so each account's profile/tier is read once per page load.
 const claudeProfiles = new Map();
 const antigravityPlans = new Map();
+const geminiPlans = new Map();
 const detectedPlans = new Map();
 let limitsData = null;
 let plansData = null;
@@ -1748,8 +1748,7 @@ async function readClaudeProfile(account) {
     profile = await upstreamCall(account, 'https://api.anthropic.com/api/oauth/profile', CLAUDE_HEADERS).catch(() => null);
     if (profile) claudeProfiles.set(account.auth_index, profile);
   }
-  const weight = claudeWeight(profile);
-  return { weight, plan: CLAUDE_PLANS[weight] || '' };
+  return { weight: claudeWeight(profile), plan: claudePlan(profile) };
 }
 
 async function readClaude(account) {
@@ -1763,7 +1762,7 @@ async function readCodex(account) {
   const workspace = account.id_token && account.id_token.chatgpt_account_id;
   const usage = await upstreamCall(account, 'https://chatgpt.com/backend-api/wham/usage', workspace ? { 'ChatGPT-Account-Id': workspace } : {});
   const { plan, windows } = parseCodexUsage(usage);
-  const label = CODEX_PLANS[plan] || plan;
+  const label = codexPlan(plan);
   const weight = codexWeight(plan);
   if (label) detectedPlans.set(account.auth_index, { plan: label, weight });
   return { windows, weight, plan: label };
@@ -1811,11 +1810,39 @@ async function readAntigravity(account) {
   };
 }
 
+async function readGeminiPlan(account) {
+  let info = geminiPlans.get(account.auth_index);
+  if (!info) {
+    const payload = {
+      metadata: { ideType: 'IDE_UNSPECIFIED', platform: 'PLATFORM_UNSPECIFIED', pluginType: 'GEMINI' },
+    };
+    if (account.project_id) {
+      payload.cloudaicompanionProject = account.project_id;
+      payload.metadata.duetProject = account.project_id;
+    }
+    const raw = await upstreamCall(account, 'https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist', { 'Content-Type': 'application/json' }, {
+      method: 'POST', data: JSON.stringify(payload),
+    }).catch((err) => {
+      if (err instanceof AuthError) throw err;
+      return null;
+    });
+    if (raw) {
+      const parsed = parseGeminiPlan(raw);
+      info = { plan: parsed.plan || 'Free', project: parsed.project };
+      geminiPlans.set(account.auth_index, info);
+      detectedPlans.set(account.auth_index, { plan: info.plan, weight: null });
+    }
+  }
+  return info;
+}
+
 async function readGemini(account) {
+  const info = await readGeminiPlan(account);
+  const project = (info && info.project) || account.project_id || '';
   const body = await upstreamCall(account, 'https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota', { 'Content-Type': 'application/json' }, {
-    method: 'POST', data: JSON.stringify(account.project_id ? { project: account.project_id } : {}),
+    method: 'POST', data: JSON.stringify(project ? { project } : {}),
   });
-  return { windows: parseGeminiQuota(body), weight: null, plan: '' };
+  return { windows: parseGeminiQuota(body), weight: null, plan: (info && info.plan) || 'Free' };
 }
 
 async function readDevin(account) {
@@ -2426,8 +2453,8 @@ async function detectAccountPlan(account) {
       return plan;
     }
     if (p === 'gemini' || p === 'gemini-cli') {
-      detectedPlans.set(account.auth_index, { plan: 'Free', weight: null });
-      return 'Free';
+      const info = await readGeminiPlan(account);
+      return (info && info.plan) || 'Free';
     }
   } catch (err) {
     if (err instanceof AuthError) throw err;
@@ -2505,11 +2532,11 @@ function renderPlans() {
     const cred = credById.get(id);
     const stats = statsById.get(id) || [null];
     const detected = detectedPlans.get(id);
-    const plan = (detected && detected.plan) || '';
     const sharedPlan = stats.length > 1 || (stats.length === 1 && Boolean(stats[0]?.group));
     for (const stat of stats) {
       const provider = (cred && providerOf(cred)) || (stat && stat.provider) || 'other';
       const isApiKey = cred ? !isOAuthAccount(cred) : false;
+      const plan = (detected && detected.plan) || (!isApiKey && (provider === 'gemini' || provider === 'gemini-cli') ? 'Free' : '');
       items.push({
         ...(stat || {}),
         authIndex: id,

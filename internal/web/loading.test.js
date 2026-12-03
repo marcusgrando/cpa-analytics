@@ -201,6 +201,7 @@ test('forgetting a key clears usage metadata, account profiles and visible healt
   ctx.limitsData = { results: ['previous limit'] };
   ctx.claudeProfiles = new Map([['previous account', {}]]);
   ctx.antigravityPlans = new Map([['previous account', {}]]);
+  ctx.geminiPlans = new Map([['previous account', {}]]);
   node('health').children = ['previous error'];
   vm.runInContext(page.slice(page.indexOf('function forgetKey()'), page.indexOf('function showKeyForm(')), ctx);
   ctx.forgetKey();
@@ -208,7 +209,51 @@ test('forgetting a key clears usage metadata, account profiles and visible healt
   expect(ctx.limitsData).toBeNull();
   expect(ctx.claudeProfiles.size).toBe(0);
   expect(ctx.antigravityPlans.size).toBe(0);
+  expect(ctx.geminiPlans.size).toBe(0);
   expect(node('health').children).toEqual([]);
+});
+
+test('Gemini CLI plan detection queries loadCodeAssist and falls back to Free on error', async () => {
+  const limitsLib = readFileSync(new URL('./limits.js', import.meta.url), 'utf8');
+  const limitsSection = page.split('/* ---------- limits ---------- */')[1].split('/* ---------- latency ---------- */')[0];
+  const plansSection = page.slice(page.indexOf('async function detectAccountPlan('), page.indexOf('const PLANS_PERIODS ='));
+  const calls = [];
+  const ctx = vm.createContext({
+    HOUR: 3600000,
+    DAY: 86400000,
+    AuthError: class AuthError extends Error {},
+    management: async (path, body) => {
+      calls.push({ path, body });
+      if (body.auth_index === 'g-pro') {
+        return { status_code: 200, body: JSON.stringify({ currentTier: { id: 'free-tier' }, paidTier: { id: 'g1-pro-tier' }, cloudaicompanionProject: 'proj-pro' }) };
+      }
+      if (body.auth_index === 'g-err') {
+        return { status_code: 500, body: '{}' };
+      }
+      if (body.auth_index === 'g-auth') {
+        throw new ctx.AuthError('unauthorized');
+      }
+      return { status_code: 200, body: '{}' };
+    },
+  });
+  vm.runInContext(limitsLib + '\n' + limitsSection + '\n' + plansSection, ctx);
+
+  expect(await ctx.detectAccountPlan({ auth_index: 'g-pro', provider: 'gemini-cli', project_id: 'p1' })).toBe('Pro');
+  expect(calls.length).toBe(1);
+  expect(calls[0].body.url).toBe('https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist');
+  // Second call uses the cache without another upstream request.
+  expect(await ctx.detectAccountPlan({ auth_index: 'g-pro', provider: 'gemini-cli', project_id: 'p1' })).toBe('Pro');
+  expect(calls.length).toBe(1);
+  // Empty loadCodeAssist payload resolves and caches Free.
+  expect(await ctx.detectAccountPlan({ auth_index: 'g-empty', provider: 'gemini-cli' })).toBe('Free');
+  expect(await ctx.detectAccountPlan({ auth_index: 'g-empty', provider: 'gemini-cli' })).toBe('Free');
+  expect(calls.filter((c) => c.body.auth_index === 'g-empty').length).toBe(1);
+  // Upstream failure falls back to Free without caching the failure.
+  expect(await ctx.detectAccountPlan({ auth_index: 'g-err', provider: 'gemini-cli' })).toBe('Free');
+  expect(await ctx.detectAccountPlan({ auth_index: 'g-err', provider: 'gemini-cli' })).toBe('Free');
+  expect(calls.filter((c) => c.body.auth_index === 'g-err').length).toBe(2);
+  // Management auth errors propagate instead of turning into Free.
+  await expect(ctx.detectAccountPlan({ auth_index: 'g-auth', provider: 'gemini-cli' })).rejects.toThrow('unauthorized');
 });
 
 test('the previous period is queried only when recording covers its entire range', async () => {

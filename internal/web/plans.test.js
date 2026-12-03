@@ -18,9 +18,53 @@ describe('plan cost resolution', () => {
     expect(resolvePlanCost({ authIndex: 'g1', provider: 'gemini-cli', plan: 'Free' }, {}, {})).toEqual({
       monthlyCost: 0, source: 'default', key: 'gemini:Free',
     });
+    expect(resolvePlanCost({ authIndex: 'g2', provider: 'gemini-cli', plan: 'Ultra 20x' }, {}, {})).toEqual({
+      monthlyCost: 200, source: 'default', key: 'gemini:Ultra 20x',
+    });
     expect(resolvePlanCost({ authIndex: 'k1', provider: 'openai', plan: '', isApiKey: true }, {}, {})).toEqual({
       monthlyCost: null, source: 'payg', key: 'openai:Unknown',
     });
+  });
+
+  test('built-in default subscription prices reflect current public tiers across providers', () => {
+    const cases = [
+      ['antigravity', 'Free', 0],
+      ['antigravity', 'Plus', 5],
+      ['antigravity', 'Pro', 20],
+      ['antigravity', 'Ultra 5x', 100],
+      ['antigravity', 'Ultra 20x', 200],
+      ['antigravity', 'Ultra', 200],
+      ['gemini', 'Plus', 5],
+      ['gemini', 'Pro', 20],
+      ['gemini', 'Ultra 5x', 100],
+      ['gemini', 'Ultra 20x', 200],
+      ['claude', 'Free', 0],
+      ['claude', 'Pro', 20],
+      ['claude', 'Max', 100],
+      ['claude', 'Max 5x', 100],
+      ['claude', 'Max 20x', 200],
+      ['claude', 'Ultra', 200],
+      ['claude', 'Team', 25],
+      ['claude', 'Team Premium', 125],
+      ['codex', 'Free', 0],
+      ['codex', 'Go', 8],
+      ['codex', 'Plus', 20],
+      ['codex', 'Pro Lite', 100],
+      ['codex', 'Pro', 200],
+      ['codex', 'Pro 500', 500],
+      ['codex', 'Business', 30],
+      ['codex', 'Business Premium', 125],
+      ['codex', 'Team', 30],
+      ['devin', 'Free', 0],
+      ['devin', 'Core', 20],
+      ['devin', 'Pro', 20],
+      ['devin', 'Max', 200],
+      ['devin', 'Team', 80],
+      ['devin', 'Teams', 80],
+    ];
+    for (const [provider, plan, want] of cases) {
+      expect(resolvePlanCost({ authIndex: 'a', provider, plan }, {}, {}).monthlyCost).toBe(want);
+    }
   });
 });
 

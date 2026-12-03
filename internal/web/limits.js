@@ -7,19 +7,75 @@ const LIMIT_DAY = 24 * LIMIT_HOUR;
 const PACE_TOLERANCE = 5;
 
 // Weights follow the plans' published multiples of the base plan. Business
-// (formerly Team), Enterprise and Edu seats count as one Plus each.
-const CODEX_WEIGHTS = { plus: 1, prolite: 5, pro: 20, business: 1, team: 1, enterprise: 1, edu: 1 };
+// (formerly Team), Enterprise and Edu seats count as one Plus each; Business
+// Premium (self_serve_business_prolite) counts as 5x.
+const CODEX_WEIGHTS = {
+  plus: 1,
+  prolite: 5,
+  'pro-lite': 5,
+  pro_lite: 5,
+  pro: 20,
+  promax: 50,
+  'pro-max': 50,
+  pro_max: 50,
+  business: 1,
+  team: 1,
+  self_serve_business_prolite: 5,
+  enterprise: 1,
+  edu: 1,
+};
+
+const CODEX_PLAN_LABELS = {
+  free: 'Free',
+  go: 'Go',
+  plus: 'Plus',
+  prolite: 'Pro Lite',
+  'pro-lite': 'Pro Lite',
+  pro_lite: 'Pro Lite',
+  pro: 'Pro',
+  promax: 'Pro 500',
+  'pro-max': 'Pro 500',
+  pro_max: 'Pro 500',
+  business: 'Business',
+  team: 'Team',
+  self_serve_business_prolite: 'Business Premium',
+};
 
 function claudeWeight(profile) {
-  const tier = String((profile && profile.organization && profile.organization.rate_limit_tier) || '');
+  const tier = String((profile && profile.organization && profile.organization.rate_limit_tier) || '').toLowerCase();
   if (tier.includes('max_20x')) return 20;
+  if (tier.includes('ultra')) return 10;
   if (tier.includes('max_5x')) return 5;
   if (profile && profile.account && profile.account.has_claude_pro) return 1;
   return null;
 }
 
+function claudePlan(profile) {
+  if (!profile) return '';
+  const orgType = String((profile.organization && profile.organization.organization_type) || '').toLowerCase();
+  const tier = String((profile.organization && profile.organization.rate_limit_tier) || '').toLowerCase();
+  if (orgType === 'claude_team') {
+    return tier.includes('max_5x') || tier.includes('premium') ? 'Team Premium' : 'Team';
+  }
+  if (tier.includes('ultra')) return 'Ultra';
+  if (tier.includes('max_20x')) return 'Max 20x';
+  if (tier.includes('max_5x')) return 'Max 5x';
+  if (profile.account && profile.account.has_claude_max) return 'Max';
+  if (profile.account && profile.account.has_claude_pro) return 'Pro';
+  if (profile.account && profile.account.has_claude_max === false && profile.account.has_claude_pro === false) return 'Free';
+  return '';
+}
+
 function codexWeight(planType) {
-  return Object.prototype.hasOwnProperty.call(CODEX_WEIGHTS, planType) ? CODEX_WEIGHTS[planType] : null;
+  const key = String(planType || '').trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(CODEX_WEIGHTS, key) ? CODEX_WEIGHTS[key] : null;
+}
+
+function codexPlan(planType) {
+  const raw = String(planType || '').trim();
+  if (!raw) return '';
+  const key = raw.toLowerCase();
+  return Object.prototype.hasOwnProperty.call(CODEX_PLAN_LABELS, key) ? CODEX_PLAN_LABELS[key] : raw;
 }
 
 function parseTime(iso) {
@@ -96,13 +152,33 @@ function parseCodexUsage(body) {
   return { plan: body.plan_type || '', windows };
 }
 
-// Pro and Ultra refill every five hours until a weekly cap. The free tier
-// refills weekly.
+// Pro and Ultra refill every five hours until a weekly cap. Free and Plus
+// refill weekly. Weights match Google's published multiples (Ultra 5x = 5x
+// Pro, Ultra 20x = 20x Pro; Free/Plus baseline = 1, Pro = 5).
 const ANTIGRAVITY_TIERS = {
-  'g1-ultra-tier': { plan: 'Ultra', weight: 20, windowMs: 5 * LIMIT_HOUR },
+  'g1-ultra-tier': { plan: 'Ultra 20x', weight: 100, windowMs: 5 * LIMIT_HOUR },
+  'g1-ultra-lite-tier': { plan: 'Ultra 5x', weight: 25, windowMs: 5 * LIMIT_HOUR },
   'g1-pro-tier': { plan: 'Pro', weight: 5, windowMs: 5 * LIMIT_HOUR },
+  'g1-plus-tier': { plan: 'Plus', weight: 1, windowMs: 7 * LIMIT_DAY },
   'free-tier': { plan: 'Free', weight: 1, windowMs: 7 * LIMIT_DAY },
 };
+
+const GEMINI_TIERS = {
+  'g1-ultra-tier': 'Ultra 20x',
+  'g1-ultra-lite-tier': 'Ultra 5x',
+  'g1-pro-tier': 'Pro',
+  'g1-plus-tier': 'Plus',
+  'standard-tier': 'Standard',
+  'free-tier': 'Free',
+  'legacy-tier': 'Free',
+};
+
+function codeAssistProject(body) {
+  const raw = body && body.cloudaicompanionProject;
+  if (typeof raw === 'string') return raw.trim();
+  if (raw && typeof raw === 'object' && typeof raw.id === 'string') return raw.id.trim();
+  return '';
+}
 
 // parseAntigravityPlan reads the tier and Google One AI credit balance from
 // Antigravity's loadCodeAssist response.
@@ -118,8 +194,18 @@ function parseAntigravityPlan(body) {
     const amount = Number(c.creditAmount);
     if (Number.isFinite(amount)) credits = { amount, min: Number(c.minimumCreditAmountForUsage) || 0 };
   }
-  const project = String((body && body.cloudaicompanionProject) || '');
-  return { ...matched, credits, project };
+  return { ...matched, credits, project: codeAssistProject(body) };
+}
+
+// parseGeminiPlan reads the subscription tier and project from Gemini CLI's
+// loadCodeAssist response.
+function parseGeminiPlan(body) {
+  const paidId = String((body && body.paidTier && body.paidTier.id) || '').toLowerCase();
+  const curId = String((body && body.currentTier && body.currentTier.id) || '').toLowerCase();
+  const tierId = paidId || curId;
+  const plan = GEMINI_TIERS[tierId]
+    || String((body && body.paidTier && body.paidTier.name) || (body && body.currentTier && body.currentTier.name) || tierId).trim();
+  return { plan, project: codeAssistProject(body) };
 }
 
 function clampPct(v) {
@@ -553,8 +639,8 @@ async function mapLimit(items, limit, fn) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    claudeWeight, codexWeight, parseClaudeUsage, parseCodexUsage,
-    parseAntigravityPlan, parseAntigravityUsage, parseAntigravityQuotaSummary, parseGeminiQuota, parseDevinSignals, parseKimiUsage, summarizeCredentialStatus,
+    claudeWeight, claudePlan, codexWeight, codexPlan, parseClaudeUsage, parseCodexUsage,
+    parseAntigravityPlan, parseAntigravityUsage, parseAntigravityQuotaSummary, parseGeminiPlan, parseGeminiQuota, parseDevinSignals, parseKimiUsage, summarizeCredentialStatus,
     accountWindows, poolWindow, pools, accountProblem, mapLimit, fmtDuration, parseClaudeSpend,
     readingAt, poolHistory, burnRate, projectPool, withLiveReading,
   };
