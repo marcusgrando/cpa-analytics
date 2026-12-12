@@ -160,7 +160,7 @@ func (qp *quotaPoller) Status() QuotaPollerStatus {
 
 func (qp *quotaPoller) run() {
 	defer close(qp.done)
-	qp.pollAll(nil)
+	qp.pollAll(nil, quotaTriggerDebounce)
 
 	ticker := time.NewTicker(qp.every)
 	defer ticker.Stop()
@@ -195,7 +195,7 @@ func (qp *quotaPoller) run() {
 		case <-ticker.C:
 			stopTimer()
 			qp.clearPending()
-			qp.pollAll(nil)
+			qp.pollAll(nil, 0)
 		case <-qp.trigger:
 			if timer == nil {
 				armTimer(quotaTriggerDebounce)
@@ -205,7 +205,7 @@ func (qp *quotaPoller) run() {
 			debounce = nil
 			targets, retryIn := qp.takeDuePending()
 			if len(targets) > 0 {
-				qp.pollAll(targets)
+				qp.pollAll(targets, 0)
 			}
 			if retryIn > 0 {
 				armTimer(retryIn)
@@ -246,11 +246,22 @@ func (qp *quotaPoller) takeDuePending() (map[string]struct{}, time.Duration) {
 
 // pollAll polls active Antigravity credentials. When only is non-nil, only
 // credentials in that set are polled.
-func (qp *quotaPoller) pollAll(only map[string]struct{}) {
+func (qp *quotaPoller) pollAll(only map[string]struct{}, retryListAfter time.Duration) {
 	if qp == nil || qp.host == nil || qp.store == nil || qp.isStopped() {
 		return
 	}
 	creds, err := qp.listAntigravityCredentials()
+	// During registration CPA may still be setting up its auth directory.
+	// Retry only the initial listing, before any provider calls or writes.
+	if err != nil && retryListAfter > 0 {
+		qp.recordError(fmt.Errorf("list credentials at startup: %w", err))
+		select {
+		case <-qp.stop:
+			return
+		case <-time.After(retryListAfter):
+			creds, err = qp.listAntigravityCredentials()
+		}
+	}
 	if err != nil {
 		qp.recordError(fmt.Errorf("list credentials: %w", err))
 		return

@@ -144,6 +144,7 @@ func TestAPIKeyStoredOnlyAsHash(t *testing.T) {
 	p, path := startPlugin(t)
 	rec := codexRecord("r1", "t")
 	rec.APIKey = "sk-very-secret-key"
+	rec.Source = "sk-provider-secret"
 	call(t, p, pluginabi.MethodUsageHandle, rec)
 	r := rowsAfterClose(t, p, path)["r1"]
 	if len(r.APIKeyHash) != 12 {
@@ -151,10 +152,13 @@ func TestAPIKeyStoredOnlyAsHash(t *testing.T) {
 	}
 	for _, f := range []string{path, path + "-wal"} {
 		data, err := os.ReadFile(f)
-		if err != nil {
+		if f != path && os.IsNotExist(err) {
 			continue
 		}
-		if bytes.Contains(data, []byte("sk-very-secret-key")) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(data, []byte(rec.APIKey)) || bytes.Contains(data, []byte(rec.Source)) {
 			t.Fatalf("raw key found in %s", f)
 		}
 	}

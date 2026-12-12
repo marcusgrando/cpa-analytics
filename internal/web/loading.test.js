@@ -7,7 +7,7 @@ import { previousPeriod, recordedThrough } from './compare.js';
 
 const page = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 const loading = page.split('/* ---------- loading ---------- */')[1].split('/* ---------- auto refresh ---------- */')[0];
-const wiring = page.slice(page.indexOf('for (const section of DETAIL_SECTIONS) {'), page.indexOf('let resizeTimer'));
+const wiring = page.slice(page.indexOf('for (const section of DETAIL_SECTIONS) {'), page.indexOf('\n}\n\nwireDashboard();'));
 const deferred = () => Promise.withResolvers();
 
 function dashboard() {
@@ -31,7 +31,7 @@ function dashboard() {
   };
   const ctx = vm.createContext({
     state: { period: '7d', provider: '', model: '', client: '', account: '', apiKey: '', view: 'usage', driftGroup: 'response_model', driftSelection: new Set(), driftMinimum: 5, by: 'model', reqSort: 'recent', reqOutcome: 'all', reqOffset: 0 },
-    REQUESTS_PAGE: 50,
+    REQUESTS_PAGE: 50, AbortController, AbortSignal,
     data: {}, autoRefresh: { timer: 0 }, AuthError: class AuthError extends Error {},
     document: {
       body: { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) } },
@@ -195,6 +195,206 @@ test('credential authentication errors stop loading and discard reusable data', 
   expect(ctx.data).toEqual({});
 });
 
+test('a failed first read after changing keys never reopens the previous dashboard', async () => {
+  const { ctx, node, renders } = dashboard();
+  node('app').hidden = true;
+  ctx.api = async () => { throw new Error('offline'); };
+  await ctx.refresh();
+  expect(node('app').hidden).toBe(true);
+  expect(renders).toContain('key-form');
+  expect(renders).not.toContain('totals');
+});
+
+function limitsDashboard() {
+  const d = dashboard();
+  const { ctx } = d;
+  const lib = readFileSync(new URL('./limits.js', import.meta.url), 'utf8');
+  const section = page.split('/* ---------- limits ---------- */')[1].split('function renderLimits()')[0];
+  const http = page.slice(page.indexOf('async function request('), page.indexOf('function rangeParams('));
+  const clock = Date.parse('2026-12-12T19:42:35Z');
+  ctx.Date = class extends Date {
+    constructor(t = clock) { super(t); }
+    static now() { return clock; }
+  };
+  ctx.HOUR = 3600000;
+  ctx.DAY = 24 * ctx.HOUR;
+  ctx.state.view = 'limits';
+  ctx.managementKey = 'test';
+  ctx.accounts = [{ provider: 'codex', auth_index: 'one' }];
+  ctx.usage = { status_code: 200, body: JSON.stringify({ rate_limit: {
+    secondary_window: { limit_window_seconds: 604800, used_percent: 5 },
+  } }) };
+  ctx.management = async (path) => path.endsWith('/credentials') ? { files: ctx.accounts } : ctx.usage;
+  d.responses['limit-history'] = { accounts: [{ provider: 'codex', auth_index: 'one', points: [] }] };
+  vm.runInContext(lib + '\n' + section + '\n' + http + '\n globalThis.limits = () => limitsData;', ctx);
+  ctx.renderLimits = () => d.renders.push('limits');
+  return d;
+}
+
+test('a failed history read keeps the last successful history and warns until recovery', async () => {
+  const { ctx, node, responses } = limitsDashboard();
+  await ctx.refresh();
+  const history = responses['limit-history'];
+  expect(ctx.limits().history).toBe(history);
+  const api = ctx.api;
+  ctx.api = async (route) => {
+    if (route === 'limit-history') throw new Error('HTTP 503');
+    return api(route);
+  };
+  await ctx.refresh(true);
+  expect(ctx.limits().history).toBe(history);
+  expect(node('limits-status').textContent).toMatch(/history.*(unavailable|failed)/i);
+  expect(node('limits-status').textContent).toContain('503');
+  ctx.api = api;
+  await ctx.refresh(true);
+  expect(node('limits-status').textContent).toBe('');
+});
+
+test('a failed credential refresh identifies the displayed limits as stale', async () => {
+  const { ctx, node } = limitsDashboard();
+  await ctx.refresh();
+  const previous = ctx.limits();
+  ctx.management = async () => { throw new Error('HTTP 503'); };
+  await ctx.refresh(true);
+  expect(ctx.limits()).toBe(previous);
+  expect(node('updated').textContent).toContain('Last checked');
+  expect(node('load-error').textContent).toContain('503');
+});
+
+test('malformed history cannot displace the last usable chart', async () => {
+  const { ctx, responses, node } = limitsDashboard();
+  await ctx.refresh();
+  const previous = ctx.limits().history;
+  const valid = { t: 100, weekly_pct: 4, weekly_reset: 0 };
+  for (const field of Object.keys(valid)) {
+    for (const value of [null, false, '0', {}, [], -1, Infinity]) {
+      const points = [{ ...valid, [field]: value }];
+      responses['limit-history'] = { accounts: [{ provider: 'codex', auth_index: 'one', points }] };
+      await ctx.refresh(true);
+      expect(ctx.limits().history).toBe(previous);
+      expect(ctx.limits().incomplete).toBe(true);
+      expect(node('limits-status').textContent).toContain('Invalid history');
+    }
+  }
+});
+
+test('unauthorized history clears the key even when credentials succeed', async () => {
+  const { ctx, renders } = limitsDashboard();
+  const api = ctx.api;
+  ctx.api = async route => {
+    if (route === 'limit-history') throw new ctx.AuthError('expired');
+    return api(route);
+  };
+  await ctx.refresh();
+  expect(renders).toContain('forget-key');
+  expect(renders).not.toContain('limits');
+});
+
+test('a pending provider allows partial results and is canceled when leaving Limits', async () => {
+  const { ctx, renders, node } = limitsDashboard();
+  ctx.accounts.push({ provider: 'codex', auth_index: 'slow' });
+  const pending = deferred();
+  const management = ctx.management;
+  let signal;
+  ctx.fetch = (_, init) => {
+    signal = init.signal;
+    signal?.addEventListener('abort', () => pending.reject(signal.reason));
+    return pending.promise;
+  };
+  ctx.management = (path, payload) => payload?.auth_index === 'slow' ? ctx.request(path, {method:'POST'}) : management(path);
+  const first = ctx.refresh();
+  await new Promise(setImmediate);
+  expect(renders).toContain('limits');
+  expect(node('updated').textContent).toContain('1 of 2');
+  ctx.state.view = 'usage';
+  const next = ctx.refresh();
+  expect(signal?.aborted).toBe(true);
+  await Promise.all([first, next]);
+  expect(renders).toContain('totals');
+  expect(node('load-error').textContent).toBe('');
+});
+
+test('live readings appear while weekly history is pending and recover without another provider call', async () => {
+  const { ctx, node, responses, renders } = limitsDashboard();
+  const gate = deferred(), api = ctx.api, management = ctx.management;
+  let reads = 0;
+  ctx.management = (path, body) => { if (body) reads++; return management(path, body); };
+  ctx.api = route => route === 'limit-history' ? gate.promise : api(route);
+  const full = ctx.refresh();
+  await new Promise(setImmediate);
+  expect(renders).toEqual(['limits']);
+  expect(ctx.limits().results[0].windows[0].used).toBe(5);
+  expect(ctx.limits().incomplete).toBe(true);
+  expect(node('limits-status').textContent).toContain('Loading');
+  gate.resolve(responses['limit-history']);
+  await full;
+  expect(renders).toEqual(['limits', 'limits']);
+  expect(reads).toBe(1);
+  expect(ctx.limits().incomplete).toBe(false);
+  expect(node('limits-status').textContent).toBe('');
+});
+
+test('provider errors leave other accounts visible and preserve credential order', async () => {
+  const { ctx, node } = limitsDashboard();
+  ctx.accounts.unshift({ provider: 'codex', auth_index: 'bad' });
+  const management = ctx.management;
+  ctx.management = async (path, payload) => {
+    if (payload?.auth_index !== 'bad') return management(path);
+    await new Promise(setImmediate);
+    throw new Error('Provider unavailable');
+  };
+  await ctx.refresh();
+  expect(ctx.limits().results.map(r => r.account.auth_index)).toEqual(['bad', 'one']);
+  expect(ctx.limits().results[0].error).toContain('unavailable');
+  expect(ctx.limits().results[1].windows[0].used).toBe(5);
+  expect(node('updated').textContent).toContain('1 of 2 accounts unavailable');
+});
+
+test('a rejected optional profile lookup never falls back to an anonymous plan', async () => {
+  const { ctx, renders } = limitsDashboard();
+  ctx.accounts = [{ provider: 'claude', auth_index: 'c1' }];
+  const management = ctx.management;
+  ctx.management = async (path, payload) => {
+    if (!payload) return management(path);
+    if (payload.url.endsWith('/profile')) throw new ctx.AuthError('expired');
+    return { status_code: 200, body: '{"seven_day":{"utilization":1}}' };
+  };
+  await ctx.refresh();
+  expect(renders).toEqual(['forget-key', 'key-form']);
+});
+
+test('Plans shows recorded data while a plan lookup is pending', async () => {
+  const { ctx, renders, node } = limitsDashboard();
+  const gate = deferred(), management = ctx.management;
+  ctx.state.view = 'plans';
+  ctx.periodSpec = () => ({ ms: 7 * ctx.DAY });
+  ctx.renderPlans = () => renders.push('plans');
+  ctx.management = (path, body) => body ? gate.promise : management(path);
+  vm.runInContext(page.slice(page.indexOf('async function detectAccountPlan('), page.indexOf('const fmtMult =')), ctx);
+  const full = ctx.refresh();
+  await new Promise(setImmediate);
+  expect(renders).toContain('plans');
+  expect(node('updated').textContent).toContain('Checking');
+  gate.resolve(ctx.usage);
+  await full;
+  expect(node('updated').textContent).toContain('Through');
+});
+
+test('timeout covers reading the response body and malformed success is an error', async () => {
+  const { ctx } = limitsDashboard();
+  const timeout = new AbortController();
+  ctx.AbortSignal = { any: signals => AbortSignal.any(signals), timeout: () => timeout.signal };
+  ctx.fetch = async (_, {signal}) => ({ ok: true, status: 200, json: async () => {
+    timeout.abort(new DOMException('Timed out', 'TimeoutError'));
+    signal?.throwIfAborted();
+    return {};
+  } });
+  await expect(ctx.request('test')).rejects.toThrow(/timed out/i);
+  ctx.AbortSignal = AbortSignal;
+  ctx.fetch = async () => ({ok:true, status:200, json:async () => { throw new SyntaxError(); }});
+  await expect(ctx.request('test')).rejects.toThrow(/JSON/i);
+});
+
 test('forgetting a key clears usage metadata, account profiles and visible health', () => {
   const { ctx, node } = dashboard();
   ctx.data = { credentials: [{ label: 'previous account' }], options: { clients: ['previous client'] } };
@@ -203,6 +403,23 @@ test('forgetting a key clears usage metadata, account profiles and visible healt
   ctx.antigravityPlans = new Map([['previous account', {}]]);
   ctx.geminiPlans = new Map([['previous account', {}]]);
   node('health').children = ['previous error'];
+  ctx.autoRefresh = { timer: 123, due: true };
+  const canceled = [];
+  ctx.clearTimeout = timer => canceled.push(timer);
+  const app = node('app');
+  app.hidden = true;
+  app.cloneNode = function() { return { ...this, children: this.children.slice() }; };
+  app.replaceWith = fresh => Object.assign(app, fresh);
+  Object.assign(ctx, {
+    tooltip: node('tooltip'), hideTooltip() {}, providerPalette() {}, clearSessionPlanCosts() {},
+    wireDashboard() {}, applyEmailPrivacy() {}, restoreAutoRefresh() {}, showView() {},
+  });
+  vm.runInContext(page.slice(page.indexOf('const initialState ='), page.indexOf('const state = initialState()')), ctx);
+  vm.runInContext(page.slice(page.indexOf('const blankApp ='), page.indexOf('function wireDashboard()')), ctx);
+  ctx.state.account = 'previous account';
+  ctx.tooltip.children = ['previous price'];
+  app.hidden = false;
+  app.children = ['sensitive table'];
   vm.runInContext(page.slice(page.indexOf('function forgetKey()'), page.indexOf('function showKeyForm(')), ctx);
   ctx.forgetKey();
   expect(ctx.data).toEqual({});
@@ -211,6 +428,12 @@ test('forgetting a key clears usage metadata, account profiles and visible healt
   expect(ctx.antigravityPlans.size).toBe(0);
   expect(ctx.geminiPlans.size).toBe(0);
   expect(node('health').children).toEqual([]);
+  expect(app.children).toEqual([]);
+  expect(app.hidden).toBe(true);
+  expect(ctx.state.account).toBe('');
+  expect(ctx.tooltip.children).toEqual([]);
+  expect(canceled).toContain(123);
+  expect(ctx.autoRefresh.due).toBe(false);
 });
 
 test('Gemini CLI plan detection queries loadCodeAssist and falls back to Free on error', async () => {
@@ -832,7 +1055,7 @@ test('daily peak follows the chosen unit, including an empty range after a popul
   const ctx = vm.createContext({ document: {getElementById: node}, data: {daily: {points, bucket: 'day'}},
     state: {dailyMode: 'cost'}, BUCKET_MS: {day: 1}, DAY: 1, buckets: () => [1, 2],
     totalTokens: p => p.tokens, fmtCompact: String, fmtUSD: v => '$' + v, fmtInt: String, fmtDay: t => 'Day ' + t,
-    el() {}, svgEl() {}, colorFor() {}, legend() {}, table() {}, hitColumns() {},
+    el() {}, svgEl() {}, colorFor() {}, legend(container, entries) { container.replaceChildren(...entries.map(e => e.label)); }, table() {}, hitColumns() {},
     frame: () => ({svg: {setAttribute() {}, append() {}}, x: Number, y: v => -v, band: 20}),
   });
   vm.runInContext(page.slice(page.indexOf('function renderDaily()'), page.indexOf('const MARKER_KINDS')), ctx);
@@ -840,10 +1063,12 @@ test('daily peak follows the chosen unit, including an empty range after a popul
   expect(node('daily-sub').textContent).toContain('Day 1');
   expect(node('daily-sub').textContent).toContain('$11');
   expect(node('daily-sub').textContent).toContain('a ($6)');
+  expect(node('daily-legend').children).toEqual(['a $10', 'b $5']);
   ctx.state.dailyMode = 'tokens';
   ctx.renderDaily();
   expect(node('daily-sub').textContent).toContain('Day 2');
   expect(node('daily-sub').textContent).toContain('200 tokens');
+  expect(node('daily-legend').children).toEqual(['a 300 tokens', 'b 50 tokens']);
   ctx.data.daily.points = [];
   ctx.renderDaily();
   expect(node('daily-sub').textContent).not.toContain('Day 2');

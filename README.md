@@ -2,7 +2,7 @@
 
 A [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) plugin that records token usage per request and shows it in a dashboard inside the CPA management center. It answers one question first: when input or output tokens per request go up, was it your client upgrade or the model and provider?
 
-It runs in-process as a CPA C ABI plugin and needs no CPA changes. It is built and tested against CPA v8.0.71, and released for Linux x86_64 and macOS arm64.
+It runs in-process as a CPA C ABI plugin and needs no CPA changes. It builds against the CPA v8.0.71 SDK. CI runs the plugin on stock CPA v8.0.71 and v8.1.23. Releases support Linux x86_64 and macOS arm64.
 
 ## What it records
 
@@ -15,6 +15,8 @@ One row per upstream call, stored in SQLite:
 - For Claude and Codex subscription accounts, the 5-hour and weekly limit usage reported in response headers, and which credential made the call. For Antigravity accounts, per-group 5-hour and weekly quota snapshots polled in the background every 5 minutes and stored in `quota_snapshots`.
 
 Request and response bodies are never read or stored.
+
+**Upgrading an existing database.** CPA can put provider keys or email addresses in `Source`. The plugin now ignores this field. On first open, migration 007 clears only `requests.source` in existing rows. It preserves token counts, pricing inputs, account IDs and quota history. This change is irreversible. Treat older backups and database journals as sensitive. Rolling back the plugin can resume collection of this field.
 
 ## Install
 
@@ -83,7 +85,7 @@ The page itself holds no data. It reads every number from the management routes 
 
 The dashboard has four views in the navigation bar: **Usage**, **Limits**, **Plans**, and **Requests**.
 
-The Usage view reloads its data every 60 seconds while the tab is visible. **Auto refresh** turns it off for that tab. Limits and Plans refresh every 5 minutes. Requests polls every 3 seconds by default (configurable or off).
+The Usage view reloads its data every 60 seconds while the tab is visible. **Auto refresh** turns it off for that tab. Limits and Plans refresh every 5 minutes. Requests polls every 3 seconds by default (configurable or off). Switching tabs cancels pending browser requests. **Change key** clears displayed data, filters, and session price overrides.
 
 The totals show how each figure changed against the previous period of the same length, once the plugin has recorded through that whole period.
 
@@ -109,7 +111,11 @@ The recorded chart identifies early weekly resets and the API value served betwe
 
 **Limits** switches to the live subscription limits of accounts in CPA: Claude, Codex, Antigravity, Gemini CLI OAuth, Devin, and Kimi, plus CPA status and cooldowns for all other providers. Each window is one bar pooled across accounts, with a bar per account below it when multiple accounts share the window. Accounts are weighted by plan when every plan in the pool is known, and equally otherwise. Next to each bar the page shows whether usage runs ahead of or under an even pace over the window, and how much of the pool the next reset gives back. An account whose weekly limit is spent shows its 5-hour window as blocked until the week resets. Under Claude pools, the page lists extra usage this month against its limit. Under Antigravity pools, it lists available Google One AI credits.
 
-Each weekly pool for Claude, Codex, and every Antigravity upstream bucket (including `Gemini`, `Claude and GPT`, and `Gemini 4 Argon`) also has a chart of its recorded usage over the past 7 days and a projection for the next 7, with each account running at its rate over the last 24 hours and starting over at its reset. Above the chart: the burn over the last 3 and 24 hours, the first account to hit its limit and when the whole pool would. Claude and Codex history comes from response headers, while Antigravity history comes from background polling every 5 minutes. Use outside CPA is not seen between readings.
+**Weekly limits** shows Claude, Codex and each Antigravity quota group on one chart. Select a subscription to isolate it. Choose **1 h** or **24 h** to see small changes. The vertical scale adapts to the visible values. Hollow dots mark saved readings. Steps hold the last value until another reading or a reset. The filled dot shows the live check. The legend shows the last change and the time of the last saved reading.
+
+Claude and Codex readings come from response headers. The plugin polls Antigravity every five minutes. The chart uses the last reading from each account in each 15-minute interval, so a successful refresh can leave the line unchanged. Use outside CPA can affect the next reading.
+
+**Week** shows the past seven days. A dashed line projects the next seven days only when every account in the pool has a full 24-hour baseline in its current cycle. Each account continues at its own rate until it reaches the limit or resets. If the history request fails, the page labels the last available history and pauses forecasts. Live checks can still succeed.
 
 The page asks CPA to call each provider's usage endpoint with the account's token (`/v8/management/requests/api-call`), so tokens never reach the browser. It checks when the view opens and every 5 minutes. CPA renews Claude and Codex tokens when it proxies a request, not on these calls, so an idle account can show "Token expired" until its next proxied request.
 
@@ -157,16 +163,17 @@ Cost is an estimate at public API rates. It is not your bill: subscription plans
 ## Development
 
 ```sh
-make test      # go vet, go test -race and bun test for the Limits math
+make test      # go vet, go test -race and dashboard tests with Bun
 make lib       # library for this machine, in ~/.cache/cpa-analytics/dist
 make build     # linux/amd64 .so built in golang:1.26-bookworm with Docker
 make package   # linux/amd64 release zip and checksums.txt
-make e2e       # stock CPA v8.0.71 + stub upstream + the plugin, one real request
+make e2e       # two requests through stock CPA v8.0.71 to a local stub
+CPA_TAG=v8.1.23 make e2e  # same test on the newer host
 ```
 
 The library needs cgo, so each platform builds on its own OS. `GO_IMAGE` overrides the toolchain image for `make build`. It must stay on Debian bookworm so the library needs no newer glibc than the CPA image ships.
 
-The e2e test clones CPA into `~/.cache/cpa-analytics/CLIProxyAPI` on first run and needs ports 18318 and 18319 free. `PLUGIN_SO=<path> make e2e` tests a prebuilt library instead of a host build.
+The e2e test clones CPA into `~/.cache/cpa-analytics/CLIProxyAPI` on first run and needs ports 18318 and 18319 free. Setting `CPA_TAG` uses a separate checkout with the tag appended to the directory name. `PLUGIN_SO=<path> make e2e` tests a prebuilt library instead of a host build.
 
 ## Releasing
 

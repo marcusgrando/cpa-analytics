@@ -1,6 +1,6 @@
 // Run with: bun test internal/web
 import { describe, expect, test } from 'bun:test';
-import { readingAt, poolHistory, burnRate, projectPool, withLiveReading } from './limits.js';
+import { readingAt, poolHistory, burnRate, projectPool, withLiveReading, weeklyTrend, historyWindow } from './limits.js';
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
@@ -132,5 +132,47 @@ describe('projection', () => {
   test('does not loop or return NaN when lengthMs is zero or negative', () => {
     const got = projectPool([{ account: 'a', weight: 1, used: 20, resetsAt: now - HOUR, lengthMs: 0, rate: 5 }], now, 2 * HOUR, HOUR);
     expect(got.points.every((p) => Number.isFinite(p.used))).toBe(true);
+  });
+});
+
+describe('weekly chart', () => {
+  const account = { account: 'a', weight: 1, lengthMs: 7 * DAY, used: 5, resetsAt: reset };
+  test('the first 27 minutes of a new cycle show the three actual readings without extrapolating', () => {
+    const points = [
+      pt(now - 2 * DAY, 99, now - HOUR),
+      pt(now - 1659 * 1000, 4), pt(now - 1288 * 1000, 4), pt(now - 17000, 5),
+    ];
+    const trend = weeklyTrend([{ ...account, points }], now);
+    expect(trend.sampleMs).toBe(1659000);
+    expect(trend.rate24).toBeNull();
+    expect(trend.firstFull).toBeNull();
+    expect(trend.projected).toEqual([]);
+    expect(trend.lastRecorded).toBe(now - 17000);
+    expect(trend.change).toEqual({ t: now - 17000, before: 4, after: 5 });
+    expect(trend.recorded.filter(p => p.observed).map(p => p.t)).toEqual(points.map(p => p.t));
+    expect(trend.recorded.at(-1)).toMatchObject({ t: now, used: 5, observed: false });
+  });
+
+  test('a full day from all members is required, including after a failed history refresh', () => {
+    const a = { ...account, used: 95, points: [pt(now - DAY, 71)] };
+    const b = { ...account, account: 'b', used: 50, weight: 3, points: [pt(now - DAY, 38)] };
+    const full = weeklyTrend([a, b], now);
+    expect(full.rate24).toBeCloseTo(0.625);
+    expect(full.firstFull).toEqual({ account: 'a', at: now + 5 * HOUR });
+    expect(full.projected.at(-1).t).toBe(now + 7 * DAY);
+    expect(weeklyTrend([a, b], now, true).projected).toEqual([]);
+    const missing = weeklyTrend([a, { ...b, points: [], used: 100 }], now);
+    expect(missing.sampleMs).toBe(0);
+    expect(missing.firstFull).toEqual({ account: 'b', at: now });
+    expect(missing.projected).toEqual([]);
+  });
+
+  test('zoom starts with a held value and never invents a reading before the first observation', () => {
+    const trend = weeklyTrend([{ ...account, points: [pt(now - 2 * HOUR, 4), pt(now - 60000, 5)] }], now);
+    const hour = historyWindow(trend.recorded, now - HOUR);
+    expect(hour[0]).toMatchObject({ t: now - HOUR, used: 4, observed: false });
+    expect(hour[1]).toMatchObject({ t: now - 60000, used: 5, observed: true });
+    expect(historyWindow(trend.recorded, now - DAY)[0].used).toBeNull();
+    expect(historyWindow(trend.recorded, now - 2 * HOUR)[0].observed).toBe(true);
   });
 });

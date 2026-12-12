@@ -95,6 +95,23 @@ describe('plan weights', () => {
 });
 
 describe('parsing', () => {
+  test('quota percentages preserve valid numbers and never coerce invalid data to zero', () => {
+    const readers = [
+      used => parseCodexUsage({ rate_limit: { primary_window: { used_percent: used, limit_window_seconds: 604800 } } }).windows[0].used,
+      used => parseClaudeUsage({ seven_day: { utilization: used } }).at(-1).used,
+    ];
+    for (const read of readers) {
+      for (let i = 0; i <= 1000; i++) {
+        expect(read(i / 10)).toBe(i / 10);
+        expect(() => read([i / 10])).toThrow(/percentage/i);
+      }
+      for (const bad of [null, undefined, {}, false, true, '', 'unknown', NaN, Infinity, -1]) {
+        expect(() => read(bad)).toThrow(/percentage/i);
+      }
+    }
+  });
+
+
   test('Claude limits become session, weekly and per-model weekly windows', () => {
     expect(parseClaudeUsage(claudeExhausted)).toEqual([
       { id: 'session', label: '5-hour', used: 0, resetsAt: null, lengthMs: 5 * HOUR },
@@ -571,7 +588,7 @@ describe('limits rendering', () => {
       return node;
     };
     const ctx = vm.createContext({
-      HOUR, DAY,
+      HOUR, DAY, state: { weeklyRange: 'week', weeklyFocus: '' },
       el: makeEl,
       fmtInt: (n) => String(Math.round(n)),
       document: { getElementById: (id) => (id === 'limits-body' ? body : { hidden: false, textContent: '' }) },
@@ -816,5 +833,14 @@ describe('limits rendering', () => {
     });
     const legendBtn = walk([sections[0]], (n) => hasClass(n, 'limits-legend-btn'))[0];
     expect(textOf(legendBtn)).toContain('Recorded since');
+    expect(textOf(legendBtn)).toContain('Last record');
+    expect(textOf(legendBtn)).toContain('3.1%');
+    expect(textOf(legendBtn)).toContain('2 h');
+    expect(textOf(legendBtn)).not.toContain('At limit:');
+    expect(textOf(legendBtn)).not.toContain('/h');
+    expect(textOf(sections[0])).toContain('24 h');
+    const ranges = walk(sections, n => n.attrs?.['data-weekly-range']);
+    expect(ranges.map(n => textOf(n))).toEqual(['1 h', '24 h', 'Week']);
+    expect(ranges.map(n => n.attrs['aria-pressed'])).toEqual(['false', 'false', 'true']);
   });
 });

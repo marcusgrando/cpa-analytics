@@ -164,7 +164,7 @@ func TestAntigravityQuotaPollerFeedsHistoryBurnAndPlans(t *testing.T) {
 
 	// Run a second poll after the requests using the synchronized clock setter.
 	qp.setClock(func() time.Time { return now.Add(2 * time.Second) })
-	qp.pollAll(nil)
+	qp.pollAll(nil, 0)
 
 	from := now.Add(-1 * time.Hour).UnixMilli()
 	to := now.Add(1 * time.Hour).UnixMilli()
@@ -225,7 +225,7 @@ func callManagementJSON(t *testing.T, p *Plugin, route string, q url.Values, dst
 	})
 	raw := p.Handle(pluginabi.MethodManagementHandle, req)
 	var env struct {
-		OK     bool                       `json:"ok"`
+		OK     bool                         `json:"ok"`
 		Result pluginapi.ManagementResponse `json:"result"`
 	}
 	if err := json.Unmarshal(raw, &env); err != nil || !env.OK || env.Result.StatusCode != http.StatusOK {

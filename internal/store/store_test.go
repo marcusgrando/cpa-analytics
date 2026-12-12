@@ -69,6 +69,41 @@ func TestReopenKeepsDataAndSchema(t *testing.T) {
 	}
 }
 
+func TestUpgradeClearsOnlyUsageSource(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "upgrade.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.DB().Exec(`
+		DELETE FROM schema_migrations WHERE version = '007_clear_source';
+		INSERT INTO requests(request_id, requested_at, source, api_key_hash, auth_index, uncached_input, limit_weekly_pct)
+		VALUES ('a', 100, 'provider-secret', '123456789abc', 'account', 19, 41),
+		       ('b', 101, 'user@example.org', '', '', 3, NULL),
+		       ('c', 102, '', '', '', 4, NULL);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var empty, intact int
+	if err := s.DB().QueryRow(`SELECT COUNT(*) FILTER (WHERE source = ''),
+		COUNT(*) FILTER (WHERE request_id='a' AND requested_at=100 AND api_key_hash='123456789abc'
+			AND auth_index='account' AND uncached_input=19 AND limit_weekly_pct=41)
+		FROM requests`).Scan(&empty, &intact); err != nil {
+		t.Fatal(err)
+	}
+	if empty != 3 || intact != 1 {
+		t.Fatalf("empty sources = %d, intact usage rows for a = %d", empty, intact)
+	}
+}
+
 func TestPruneRemovesOldRows(t *testing.T) {
 	s := openTemp(t)
 	old := time.Unix(100, 0)

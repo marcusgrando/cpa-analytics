@@ -36,7 +36,6 @@ type Row struct {
 	ResponseModel        string
 	APIKeyHash           string
 	AccessProvider       string
-	Source               string
 	SessionID            string
 	ParentSessionID      string
 	ReasoningEffort      string
@@ -307,14 +306,14 @@ func (s *Store) Close() error { return s.db.Close() }
 
 const insertSQL = `INSERT OR IGNORE INTO requests (
 	request_id, trace_id, requested_at, provider, executor_type, auth_type, auth_id,
-	model, alias, response_model, api_key_hash, access_provider, source, session_id, parent_session_id,
+	model, alias, response_model, api_key_hash, access_provider, session_id, parent_session_id,
 	reasoning_effort, service_tier, effective_service_tier, response_service_tier,
 	stream, generate, failed, status_code, latency_ms, ttft_ms,
 	input_tokens, output_tokens, reasoning_tokens, cached_tokens, cache_read_tokens, cache_creation_tokens, total_tokens,
 	uncached_input, cache_read, cache_write, output_non_reasoning, output_reasoning, unclassified, accounting_quality,
 	user_agent, client_name, client_version,
 	auth_index, limit_session_pct, limit_session_reset, limit_weekly_pct, limit_weekly_reset
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 
 // InsertBatch writes rows in one transaction. A row whose request_id already
 // exists is skipped, so replayed records are harmless.
@@ -336,7 +335,7 @@ func (s *Store) InsertBatch(rows []Row) (err error) {
 	for _, r := range rows {
 		if _, err = stmt.Exec(
 			r.RequestID, r.TraceID, r.RequestedAt, r.Provider, r.ExecutorType, r.AuthType, r.AuthID,
-			r.Model, r.Alias, r.ResponseModel, r.APIKeyHash, r.AccessProvider, r.Source, r.SessionID, r.ParentSessionID,
+			r.Model, r.Alias, r.ResponseModel, r.APIKeyHash, r.AccessProvider, r.SessionID, r.ParentSessionID,
 			r.ReasoningEffort, r.ServiceTier, r.EffectiveServiceTier, r.ResponseServiceTier,
 			r.Stream, r.Generate, r.Failed, r.StatusCode, r.LatencyMs, r.TTFTMs,
 			r.InputTokens, r.OutputTokens, r.ReasoningTokens, r.CachedTokens, r.CacheReadTokens, r.CacheCreationTokens, r.TotalTokens,

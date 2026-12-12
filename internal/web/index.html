@@ -124,8 +124,6 @@ details.card[open] > summary { margin-bottom: 8px; }
 .chart text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .chart .marker-label { fill: var(--ink-2); }
 .trend { margin-top: 10px; }
-.trend-stats { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; color: var(--ink-2); margin-top: 10px; }
-.key-line.dashed { background: repeating-linear-gradient(90deg, var(--tone1) 0 5px, transparent 5px 9px); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink-2); margin-top: 8px; }
 .drift-options { margin: 8px 0; }
 .drift-summary, #drift-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -187,11 +185,13 @@ body.loading #refresh-now { opacity: 0.65; }
 body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
 #limits-body { margin-top: 16px; }
 .limits-overview { padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--grid); }
-.limits-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; }
-.limits-legend-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; min-height: 28px; padding: 3px 9px; }
-.limits-legend-btn .limits-meta { color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.limits-legend-btn[aria-pressed="true"] .limits-meta { color: var(--surface); opacity: 0.85; }
-.limits-legend-btn.dim { opacity: 0.42; }
+.limits-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 8px; margin-top: 12px; }
+.limits-legend-btn { display: flex; flex-direction: column; text-align: left; gap: 3px; font-size: 12px; padding: 9px 11px; font-variant-numeric: tabular-nums; }
+.limits-name { display: flex; width: 100%; align-items: center; gap: 6px; font-size: 13px; }
+.limits-name .key-line { flex: none; height: 3px; }
+.limits-name strong:last-child { margin-left: auto; white-space: nowrap; }
+.limits-legend-btn .limits-meta { color: var(--ink-2); }
+.limits-legend-btn[aria-pressed="true"] { background: var(--wash); color: var(--ink); }
 .limits-provider-head { display: flex; align-items: center; gap: 7px; }
 .limits-provider + .limits-provider { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--grid); }
 .pool { margin-top: 16px; }
@@ -313,6 +313,7 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
           <p class="sub">Multiple accounts pool into the top bar, weighted by plan, with each account shown below against its own limit. The vertical tick marks an even pace.</p>
         </div>
       </div>
+      <p id="limits-status" class="notice" role="status"></p>
       <div id="limits-body"></div>
     </section>
 
@@ -627,12 +628,14 @@ const SERIES_SLOTS = 8;
 // END_LABELS caps the lines named at their end. Past four, converging lines crowd them.
 const END_LABELS = 4;
 
-const state = {
+const initialState = () => ({
   period: '7d', provider: '', model: '', client: '', account: '', apiKey: '',
   view: 'usage', dailyMode: 'cost', driftGroup: 'response_model', driftMetric: 'input', driftStat: 'median', driftScale: 'absolute', driftMinimum: 5, driftSelection: new Set(), by: 'model',
   reqSort: 'recent', reqOutcome: 'all', reqOffset: 0,
+  weeklyRange: 'week', weeklyFocus: '',
   plansGroup: 'plan', plansSort: 'recordedUSD', plansUnit: 'realized',
-};
+});
+const state = initialState();
 const REQUESTS_PAGE = 50;
 let data = {};
 let managementKey = '';
@@ -689,6 +692,10 @@ function rememberKey(key) {
 }
 
 function forgetKey() {
+  clearTimeout(autoRefresh.timer);
+  viewRequests.abort();
+  autoRefresh.due = false;
+  resetDashboard();
   data = {};
   limitsData = null;
   if (typeof plansData !== 'undefined') plansData = null;
@@ -730,12 +737,21 @@ function management(path, payload) {
 }
 
 async function request(url, init = {}) {
-  const res = await fetch(url, { ...init, headers: { ...init.headers, Authorization: 'Bearer ' + managementKey }, cache: 'no-store' });
+  const timeout = AbortSignal.timeout(init.method === 'POST' ? 15000 : 60000);
+  const signal = AbortSignal.any([viewRequests.signal, timeout]);
+  const res = await fetch(url, { ...init, signal, headers: { ...init.headers, Authorization: 'Bearer ' + managementKey }, cache: 'no-store' });
   let body = null;
-  try { body = await res.json(); } catch (_) { /* non-JSON error page */ }
+  try {
+    body = await res.json();
+  } catch (err) {
+    signal.throwIfAborted();
+    if (res.ok) throw new Error('CPA returned invalid JSON.', { cause: err });
+  }
+  signal.throwIfAborted();
   const message = body && body.error ? (typeof body.error === 'string' ? body.error : body.error.message) : '';
   if (res.status === 401 || res.status === 403) throw new AuthError(message || 'The management key was rejected.');
-  if (!res.ok) throw new Error(message || 'HTTP ' + res.status);
+  if (!res.ok) throw new Error('HTTP ' + res.status + (message ? ' ' + message : ''));
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Expected a JSON object from CPA.');
   return body;
 }
 
@@ -804,8 +820,8 @@ function table(headers, rows) {
 
 /* ---------- colors: fixed slot per entity, never by rank ---------- */
 
-const slots = {};
-const providerColor = providerPalette();
+let slots = {};
+let providerColor = providerPalette();
 // Hue is kept for identity that recurs across the page (providers, drift
 // series). Spaces that only split one bar take steps of the neutral ramp,
 // every other step first so two or three keys stay far apart.
@@ -1187,7 +1203,10 @@ function renderDaily() {
     const title = fmtLabel(xs[i]) + ', total ' + fmtY(total);
     return { title, label: title, rows: [...stack].reverse().map((e) => ({ color: colorFor('provider', e.key), value: fmtY(value(e.p)), label: e.key || 'unknown' })) };
   });
-  legend(document.getElementById('daily-legend'), keys.map((k) => ({ color: colorFor('provider', k), label: k || 'unknown' })), 'rect');
+  legend(document.getElementById('daily-legend'), keys.map((k) => ({
+    color: colorFor('provider', k),
+    label: (k || 'unknown') + ' ' + fmtY(totalsByKey.get(k)) + (state.dailyMode === 'tokens' ? ' tokens' : ''),
+  })), 'rect');
   document.getElementById('daily-table').replaceChildren(table(
     ['Bucket', 'Provider', 'Records', 'Tokens', 'Cost'],
     series.points.map((p) => [fmtLabel(p.t), p.key || 'unknown', fmtInt(p.records), fmtInt(totalTokens(p)), fmtUSD(p.cost_usd)]),
@@ -1741,11 +1760,18 @@ async function upstreamCall(account, url, headers, opts = {}) {
   try { return JSON.parse(r.body); } catch (_) { throw new Error('The provider did not answer with JSON.'); }
 }
 
+// Optional lookups can fail independently, but a rejected key or canceled
+// view must stop the whole chain, including provider fallbacks.
+function optionalLookup(err) {
+  if (err instanceof AuthError || err.name === 'AbortError') throw err;
+  return null;
+}
+
 async function readClaudeProfile(account) {
   let profile = claudeProfiles.get(account.auth_index);
   if (!profile) {
     // Without a profile the pool falls back to equal weights.
-    profile = await upstreamCall(account, 'https://api.anthropic.com/api/oauth/profile', CLAUDE_HEADERS).catch(() => null);
+    profile = await upstreamCall(account, 'https://api.anthropic.com/api/oauth/profile', CLAUDE_HEADERS).catch(optionalLookup);
     if (profile) claudeProfiles.set(account.auth_index, profile);
   }
   return { weight: claudeWeight(profile), plan: claudePlan(profile) };
@@ -1773,7 +1799,7 @@ async function readAntigravityPlan(account) {
   if (!info) {
     const raw = await upstreamCall(account, 'https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist', ANTIGRAVITY_HEADERS, {
       method: 'POST', data: JSON.stringify({ metadata: { ideType: 'ANTIGRAVITY' } }),
-    }).catch(() => null);
+    }).catch(optionalLookup);
     if (raw) {
       info = parseAntigravityPlan(raw);
       antigravityPlans.set(account.auth_index, info);
@@ -1796,7 +1822,8 @@ async function readAntigravity(account) {
       method: 'POST', data: body,
     });
     windows = parseAntigravityQuotaSummary(summary);
-  } catch (_) {
+  } catch (err) {
+    if (err instanceof AuthError || err.name === 'AbortError' || err.name === 'TimeoutError') throw err;
     const models = await upstreamCall(account, 'https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels', ANTIGRAVITY_HEADERS, {
       method: 'POST', data: body,
     });
@@ -1822,10 +1849,7 @@ async function readGeminiPlan(account) {
     }
     const raw = await upstreamCall(account, 'https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist', { 'Content-Type': 'application/json' }, {
       method: 'POST', data: JSON.stringify(payload),
-    }).catch((err) => {
-      if (err instanceof AuthError) throw err;
-      return null;
-    });
+    }).catch(optionalLookup);
     if (raw) {
       const parsed = parseGeminiPlan(raw);
       info = { plan: parsed.plan || 'Free', project: parsed.project };
@@ -1877,43 +1901,83 @@ function providerSectionId(provider) {
 
 // The weekly trend shows a week of recorded readings and projects a week ahead.
 const TREND_PAST = 7 * DAY;
-const TREND_AHEAD = 7 * DAY;
-const TREND_STEP = 15 * 60000;
-// The projection runs at each account's rate over the last day, which spans
-// a day's rhythm. The last 3 hours show how fast the pool burns right now.
-const RECENT_BURN = 3 * HOUR;
-const PROJECTION_BURN = DAY;
 
 async function loadLimits(current) {
   const started = Date.now();
-  // The live reading draws without the history, so a failed history read only
-  // drops the trend. A rejected key fails the credentials call below anyway.
-  const history = api('limit-history', { from: started - TREND_PAST, to: started, tz: -new Date().getTimezoneOffset() })
-    .catch(() => null);
+  const previous = limitsData;
   const health = loadHealthIfNeeded(current);
-  const creds = await management('/v8/management/credentials');
-  const allFiles = creds.files || [];
-  const active = allFiles.filter((f) => !f.disabled);
-  const readable = active.filter((f) => limitReaderFor(f));
+  const status = document.getElementById('limits-status');
+  const updated = document.getElementById('updated');
+  updated.textContent = 'Checking limits…';
+  let history = previous?.history;
+  let historyAt = previous?.historyAt;
+  let waiting = true;
+  let historyError = '';
+  const historyJob = api('limit-history', { from: started - TREND_PAST, to: started, tz: -new Date().getTimezoneOffset() })
+    .then((result) => {
+      if (!validHistory(result)) throw new Error('Invalid history response.');
+      history = result;
+      historyAt = started;
+    })
+    .catch((err) => {
+      if (!current()) return;
+      if (err instanceof AuthError) return showLoadError(err);
+      historyError = 'Weekly history unavailable. ' +
+        (historyAt ? 'Showing history from ' + fmtStamp(historyAt) + '. ' : '') + 'Refresh to retry. ' + err.message;
+    })
+    .finally(() => { waiting = false; });
+
+  let creds;
+  try {
+    creds = await management('/v8/management/credentials');
+    if (!Array.isArray(creds.files)) throw new Error('Invalid credential list from CPA.');
+  } catch (err) {
+    if (!current()) return;
+    updated.textContent = previous ? 'Last checked ' + fmtStamp(previous.checkedAt) : 'Limits unavailable';
+    throw err;
+  }
+  if (!current()) return;
+  const active = creds.files.filter((f) => !f.disabled);
+  const readable = active.filter(limitReaderFor);
   const statusOnly = active.filter((f) => !limitReaderFor(f));
+  const publish = (results, checkedAt) => {
+    const partial = results.length < readable.length;
+    const failed = results.filter((r) => r.error).length;
+    limitsData = { checkedAt, results, statusOnly, disabled: creds.files.length - active.length,
+      history, historyAt, incomplete: partial || waiting || Boolean(historyError) };
+    document.getElementById('key-form').hidden = true;
+    document.getElementById('app').hidden = false;
+    status.textContent = waiting ? 'Loading weekly history…' : historyError;
+    updated.textContent = partial ? `Checked ${results.length} of ${readable.length} accounts…`
+      : failed ? `${failed} of ${readable.length} accounts unavailable`
+      : 'Live limits checked at ' + new Date(checkedAt).toLocaleTimeString() + ', every 5 min';
+    renderLimits();
+  };
+
+  const finished = [];
   const results = await mapLimit(readable, 4, async (account) => {
-    // A newer load replaced this one, so spare the rate-limited endpoints.
-    if (!current()) return null;
+    if (!current()) return;
+    let result;
     try {
-      return { account, ...(await limitReaderFor(account)(account)) };
+      result = { account, ...(await limitReaderFor(account)(account)) };
     } catch (err) {
       if (err instanceof AuthError) throw err;
-      return { account, error: err.message };
+      result = { account, error: err.message };
     }
+    if (!current()) return;
+    // Show the first usable reading on a cold start. mapLimit returns the
+    // complete set in credential order, regardless of which provider was slow.
+    finished.push(result);
+    if (!limitsData && finished.length < readable.length && !result.error) publish(finished.slice(), Date.now());
+    return result;
   });
   if (!current()) return;
-  limitsData = { checkedAt: Date.now(), results, statusOnly, disabled: allFiles.length - active.length, history: await history };
-  await health;
+  const checkedAt = Date.now();
+  if (waiting) publish(results, checkedAt);
+  await historyJob;
   if (!current()) return;
-  document.getElementById('key-form').hidden = true;
-  document.getElementById('app').hidden = false;
-  renderLimits();
-  document.getElementById('updated').textContent = 'Checked ' + new Date(limitsData.checkedAt).toLocaleTimeString() + ', every 5 min';
+  publish(results, checkedAt);
+  await health;
 }
 
 const accountName = (a) => a.label || a.email || a.name || a.auth_index;
@@ -1937,7 +2001,7 @@ function limitSeriesColor(providerId, groupIndex = 0) {
   return ANTIGRAVITY_GROUP_COLORS[groupIndex % ANTIGRAVITY_GROUP_COLORS.length];
 }
 const fmtWhen = (t) => new Date(t).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
-const fmtShare = (v) => Math.round(v) + '%';
+const fmtShare = v => Number(v.toFixed(2)) + '%';
 const fmtStamp = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 function fmtMoney(amount, currency) {
   try {
@@ -2094,97 +2158,93 @@ function displayProviderName(provider) {
   return known[provider] || provider.replace(/(^|[-_ ])([a-z])/g, (_, sep, ch) => (sep ? ' ' : '') + ch.toUpperCase());
 }
 
-function buildWeeklySeries(provider, pool, byAccount, readings, now, color) {
-  const pointsOf = new Map(readings.map((a) => [a.auth_index, a.points]));
-  if (!pool.members.some((m) => (pointsOf.get(m.account) || []).length)) return null;
-  const members = pool.members.map((m) => ({
-    account: m.account, weight: m.weight, lengthMs: m.lengthMs, points: withLiveReading(pointsOf.get(m.account) || [], m, now),
-  }));
-  const times = [];
-  for (let t = now - TREND_PAST; t <= now; t += TREND_STEP) times.push(t);
-  const recorded = poolHistory(members, times);
-  const rates = members.map((m) => burnRate(m.points, now, PROJECTION_BURN));
-  const recent = members.map((m) => burnRate(m.points, now, RECENT_BURN));
-  const projection = projectPool(pool.members.map((m, i) => ({
-    account: m.account, weight: m.weight, used: m.used, resetsAt: m.resetsAt, lengthMs: m.lengthMs, rate: rates[i],
-  })), now, TREND_AHEAD, TREND_STEP);
-  const weights = weightsOf(pool.members);
-  const total = weights.reduce((sum, w) => sum + w, 0);
-  const single = pool.members.length === 1;
-  const poolRate = (list) => (list.some((r) => r !== null) ? list.reduce((sum, r, i) => sum + weights[i] * (r || 0), 0) / total : null);
+function buildWeeklySeries(provider, pool, readings, now, color, incomplete) {
+  const pointsOf = new Map(readings.map(a => [a.auth_index, a.points]));
+  const members = pool.members.map(m => ({ ...m, points: pointsOf.get(m.account) || [] }));
+  const trend = weeklyTrend(members, now, incomplete);
+  if (!trend) return null;
   const suffix = pool.id.startsWith('weekly:') ? pool.label.replace(/^Weekly,\s*/i, '') : '';
-  const label = suffix ? `${provider.name}, ${suffix}` : provider.name;
-  const recordedStart = recorded.find((p) => p.used !== null);
   return {
-    id: `${provider.id}:${pool.id}`,
-    label,
-    color,
-    used: pool.used,
-    single,
-    recorded,
-    projected: projection.points,
-    rate3: poolRate(recent),
-    rate24: poolRate(rates),
-    firstFull: projection.firstFull,
-    poolFull: projection.poolFull,
-    recordedStart,
-    byAccount,
+    ...trend, id: provider.id + ':' + pool.id, color,
+    label: suffix ? provider.name + ', ' + suffix : provider.name,
+    used: pool.used, single: members.length === 1,
   };
+}
+
+const fmtReading = t => new Date(t).toLocaleString(undefined, {
+  month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
+});
+
+function weeklySummary(s, now) {
+  const parts = [];
+  if (s.single) {
+    if (s.firstFull) parts.push(s.firstFull.at <= now ? 'At limit: now' : `At limit: in ${fmtDuration(s.firstFull.at - now)}`);
+  } else if (s.poolFull !== null) {
+    parts.push(s.poolFull <= now ? 'Pool full now' : `Pool full in ${fmtDuration(s.poolFull - now)}`);
+  } else if (s.firstFull) {
+    parts.push(s.firstFull.at <= now ? 'First at limit now' : `First at limit in ${fmtDuration(s.firstFull.at - now)}`);
+  }
+  if (s.incomplete) parts.push('Forecast paused while data is incomplete');
+  else if (s.rate24 !== null) parts.push(`${Number(s.rate24.toFixed(2))} points/h over 24 h`);
+  else if (s.sampleMs > 0) {
+    parts.push(`Recorded since ${fmtStamp(now - s.sampleMs)}. Forecast needs 24 h (${fmtDuration(s.sampleMs)} so far)`);
+  } else parts.push('Waiting for 24 h of readings in this cycle');
+  return parts.join('. ');
 }
 
 function renderWeeklyOverview(seriesList, now) {
   const chart = el('div', { class: 'chart trend' });
-  let focusedIdx = -1;
-  const buttons = [];
-  let applyFocus = () => {};
-
-  const summaryOf = (s) => {
-    const parts = [fmtShare(s.used)];
-    if (s.rate24 !== null) parts.push(s.rate24.toFixed(1) + '%/h');
-    else parts.push('not enough readings');
-    if (s.single) {
-      if (s.firstFull) parts.push(s.firstFull.at <= now ? 'At limit: now' : `At limit: in ${fmtDuration(s.firstFull.at - now)}`);
-    } else if (s.poolFull !== null) {
-      parts.push(s.poolFull <= now ? 'Pool full now' : `Pool full in ${fmtDuration(s.poolFull - now)}`);
-    } else if (s.firstFull) {
-      parts.push(s.firstFull.at <= now ? 'First at limit now' : `First at limit in ${fmtDuration(s.firstFull.at - now)}`);
-    }
-    if (s.recordedStart && now - s.recordedStart.t < DAY) parts.push('Recorded since ' + fmtStamp(s.recordedStart.t));
-    return parts.join(', ');
-  };
-
-  seriesList.forEach((s, idx) => {
-    const btn = el('button', {
-      type: 'button',
-      class: 'limits-legend-btn',
-      'aria-pressed': 'false',
+  const ranges = [['1h', '1 h'], ['24h', '24 h'], ['week', 'Week']];
+  const rangeButtons = ranges.map(([key, label]) => el('button', {
+    type: 'button', 'data-weekly-range': key, text: label,
+    'aria-pressed': String(state.weeklyRange === key),
+    onclick: () => {
+      state.weeklyRange = key;
+      pressed('#limits', 'data-weekly-range', key);
+      drawTrends();
+    },
+  }));
+  const buttons = seriesList.map(s => {
+    const change = s.change;
+    const movement = change
+      ? `${fmtShare(change.before)} → ${fmtShare(change.after)} at ${fmtStamp(change.t)}`
+      : 'No change recorded';
+    return el('button', {
+      type: 'button', class: 'limits-legend-btn', 'data-weekly-focus': s.id,
+      'aria-pressed': String(state.weeklyFocus === s.id),
       onclick: () => {
-        focusedIdx = focusedIdx === idx ? -1 : idx;
-        buttons.forEach((b, i) => {
-          b.setAttribute('aria-pressed', String(focusedIdx === i));
-          b.classList.toggle('dim', focusedIdx >= 0 && focusedIdx !== i);
-        });
-        applyFocus(focusedIdx);
+        state.weeklyFocus = state.weeklyFocus === s.id ? '' : s.id;
+        pressed('#limits', 'data-weekly-focus', state.weeklyFocus);
+        drawTrends();
       },
     },
-      el('span', { class: 'key-line', style: 'background:' + s.color }),
-      el('strong', { text: s.label }),
-      el('span', { class: 'limits-meta', text: summaryOf(s) }));
-    buttons.push(btn);
+      el('span', { class: 'limits-name' }, el('span', { class: 'key-line', style: 'background:' + s.color }),
+        el('strong', { text: s.label }), el('strong', { text: fmtShare(s.used) + ' used' })),
+      el('span', { text: movement }),
+      el('span', { class: 'limits-meta', text: 'Last record ' + fmtReading(s.lastRecorded) }),
+      el('span', { class: 'limits-meta', text: weeklySummary(s, now) }));
   });
 
+  const guide = el('p', { class: 'sub' });
   pendingTrends.push(() => {
-    applyFocus = unifiedTrendChart(chart, seriesList, now, focusedIdx);
+    const focused = seriesList.find(s => s.id === state.weeklyFocus);
+    const visible = focused ? [focused] : seriesList;
+    const week = state.weeklyRange === 'week';
+    const ahead = week && visible.some(s => s.projected.length);
+    const range = week ? TREND_PAST : state.weeklyRange === '1h' ? HOUR : DAY;
+    guide.textContent = (week
+      ? 'Past 7 days.' + (ahead ? ' Dashed lines project the next 7 days at the last 24 h rate.' : ' Forecasts need 24 h in the current cycle.')
+      : 'Dots mark saved readings. Steps hold the last value until a new reading or reset.')
+      + (seriesList.length > 1 ? (focused ? ' Select it again to show all.' : ' Select a subscription to isolate it.') : '');
+    unifiedTrendChart(chart, visible, now, range, ahead);
   });
 
   return el('div', { class: 'limits-overview' },
-    el('h2', { text: 'Weekly limits' }),
-    el('p', { class: 'sub', text: '7 days recorded (solid) and 7 days projected at each account\'s 24 h burn rate (dashed). Select a subscription to focus.' }),
+    el('div', { class: 'card-head' },
+      el('div', {}, el('h2', { text: 'Weekly limits' }), guide),
+      el('div', { class: 'seg', role: 'group', 'aria-label': 'Weekly chart range' }, ...rangeButtons)),
     chart,
-    el('div', { class: 'limits-legend', role: 'group', 'aria-label': 'Weekly subscriptions' }, ...buttons),
-    el('div', { class: 'legend' },
-      el('span', {}, el('span', { class: 'key-line', style: 'background:var(--tone1)' }), 'Recorded'),
-      el('span', {}, el('span', { class: 'key-line dashed' }), 'Projected at last 24 h rate')));
+    el('div', { class: 'limits-legend', role: 'group', 'aria-label': 'Weekly subscriptions' }, ...buttons));
 }
 
 function renderLimits() {
@@ -2212,7 +2272,7 @@ function renderLimits() {
     const readingsForPool = (pool) => {
       if (!historyAccounts) return null;
       if ((provider.id === 'claude' || provider.id === 'codex') && pool.id === 'weekly') {
-        return historyAccounts.filter((a) => !a.group);
+        return historyAccounts.filter(a => !a.group && (!a.provider || a.provider === provider.id));
       }
       if (provider.id === 'antigravity' && pool.id.startsWith('weekly:')) {
         const group = pool.id.slice('weekly:'.length);
@@ -2242,7 +2302,7 @@ function renderLimits() {
       const readings = readingsForPool(p);
       let emptyTrendText = '';
       if (readings) {
-        const built = buildWeeklySeries(provider, p, byAccount, readings, now, seriesColor);
+        const built = buildWeeklySeries(provider, p, readings, now, seriesColor, limitsData.incomplete || ok.length !== results.length);
         if (built) overviewSeries.push(built);
         else emptyTrendText = provider.id === 'antigravity'
           ? 'No readings yet. Antigravity quota is polled every 5 minutes in the background.'
@@ -2298,109 +2358,114 @@ function drawTrends() {
   for (const draw of pendingTrends) draw();
 }
 
-// unifiedTrendChart draws all weekly subscription pools on one shared time axis:
-// solid up to now, dashed after, one color per subscription or Antigravity group.
-function unifiedTrendChart(container, seriesList, now, initialFocus = -1) {
-  if (!container.isConnected || !seriesList.length) return () => {};
-  const width = Math.max(280, container.clientWidth);
-  const height = 210;
-  const m = { top: 18, right: 10, bottom: 24, left: 40 };
-  const from = seriesList[0].recorded[0].t;
-  const to = seriesList[0].projected[seriesList[0].projected.length - 1].t;
-  const x = (t) => m.left + ((t - from) / (to - from)) * (width - m.left - m.right);
-  const y = (v) => m.top + (1 - v / 100) * (height - m.top - m.bottom);
-  const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, height, role: 'img', 'aria-label': 'Weekly subscription limits, recorded for 7 days and projected for 7 days' });
-  for (const v of [0, 50, 100]) {
-    svg.append(svgEl('line', { x1: m.left, x2: width - m.right, y1: y(v), y2: y(v), stroke: v === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1 }));
-    svg.append(svgEl('text', { x: m.left - 6, y: y(v) + 4, 'text-anchor': 'end', text: v + '%' }));
-  }
-  container.replaceChildren(svg);
+// Keep the actual reading times on a continuous axis. A step between two
+// observations avoids implying that quota was consumed at a steady rate.
+function unifiedTrendChart(container, seriesList, now, range, ahead) {
+  if (!container.isConnected || !seriesList.length) return;
+  hideTooltip();
+  const zoom = range < TREND_PAST;
+  const from = now - range;
+  const to = ahead ? now + TREND_PAST : now;
+  const histories = seriesList.map(s => historyWindow(s.recorded, from));
+  const values = histories.flat().map(p => p.used).filter(v => v !== null);
+  const min = zoom ? Math.max(0, Math.min(...values) - 1) : 0;
+  const peak = Math.max(...values);
+  const max = zoom && peak < 100 ? Math.min(peak + 1, 100) : Math.max(100, peak);
+  const { svg, y, m, width, height, plotH } = frame(container, [], max, fmtShare, fmtDay, 1, 12, min);
+  svg.setAttribute('aria-label', 'Weekly quota used, ' + (zoom ? 'last ' + (range === HOUR ? 'hour' : '24 hours') : 'last 7 days') + (ahead ? ' and 7-day forecast' : ''));
+  const plotW = width - m.left - m.right;
+  const x = t => m.left + (t - from) / (to - from) * plotW;
   const fits = labelSpacer();
+  const interval = zoom ? range / 12 : DAY;
   const off = tzMs();
-  for (let t = from + off - (((from + off) % DAY) + DAY) % DAY + DAY - off; t < to; t += DAY) {
-    const text = svgEl('text', { y: height - 6, 'text-anchor': 'middle', text: fmtDay(t) });
+  for (let t = Math.ceil((from + off) / interval) * interval - off; t <= to; t += interval) {
+    const text = svgEl('text', { y: height - 6, 'text-anchor': 'middle', text: zoom ? fmtHour(t) : fmtDay(t) });
     svg.append(text);
     const half = text.getComputedTextLength() / 2;
     const cx = Math.min(Math.max(x(t), m.left + half), width - m.right - half);
     text.setAttribute('x', cx);
     if (!fits(cx - half, cx + half)) text.remove();
   }
-  const path = (points) => {
+
+  const path = (points, steps) => {
     let d = '';
-    let pen = 'M';
+    let start = true;
     for (const p of points) {
-      if (p.used === null) { pen = 'M'; continue; }
-      d += pen + x(p.t).toFixed(1) + ',' + y(p.used).toFixed(1) + ' ';
-      pen = 'L';
+      if (p.used === null) { start = true; continue; }
+      const px = x(p.t).toFixed(1), py = y(p.used).toFixed(1);
+      d += start ? 'M' + px + ',' + py : steps ? 'H' + px + 'V' + py : 'L' + px + ',' + py;
+      start = false;
     }
     return d;
   };
   svg.append(svgEl('line', { x1: x(now), x2: x(now), y1: m.top - 6, y2: height - m.bottom, stroke: 'var(--axis)', 'stroke-width': 1, 'stroke-dasharray': '2 2' }));
-  svg.append(svgEl('text', { x: x(now), y: m.top - 8, 'text-anchor': 'middle', class: 'marker-label', text: 'Now' }));
+  svg.append(svgEl('text', { x: x(now), y: m.top - 8, 'text-anchor': ahead ? 'middle' : 'end', class: 'marker-label', text: 'Live' }));
 
-  const groups = [];
   const dots = [];
-  const seriesAll = seriesList.map((s) => s.recorded.concat(s.projected.slice(1)));
+  const snapTimes = new Set([now]);
   seriesList.forEach((s, idx) => {
+    const points = histories[idx];
     const g = svgEl('g', { class: 'series' });
-    g.append(svgEl('path', { d: path(s.recorded), fill: 'none', 'stroke-width': 2.2, 'stroke-linejoin': 'round', style: 'stroke:' + s.color }));
-    g.append(svgEl('path', { d: path(s.projected), fill: 'none', 'stroke-width': 2.2, 'stroke-dasharray': '5 4', 'stroke-linejoin': 'round', style: 'stroke:' + s.color }));
-    const lastRec = [...s.recorded].reverse().find((p) => p.used !== null);
-    if (lastRec) g.append(svgEl('circle', { cx: x(lastRec.t), cy: y(lastRec.used), r: 3.2, 'stroke-width': 1.5, style: `fill:${s.color};stroke:var(--surface)` }));
+    const line = { fill: 'none', 'stroke-width': 2.2, 'stroke-linejoin': 'round', style: 'stroke:' + s.color };
+    g.append(svgEl('path', { ...line, d: path(points, true) }));
+    if (ahead && s.projected.length) {
+      g.append(svgEl('path', { ...line, d: path(s.projected, false), 'stroke-dasharray': '5 4' }));
+    }
+    for (const p of points) {
+      if (p.used === null || !p.observed) continue;
+      snapTimes.add(p.t);
+      if (zoom) g.append(svgEl('circle', { cx: x(p.t), cy: y(p.used), r: 3, 'stroke-width': 1.5, style: `fill:var(--surface);stroke:${s.color}` }));
+    }
+    g.append(svgEl('circle', { cx: x(now), cy: y(s.used), r: 4, 'stroke-width': 1.5, style: `fill:${s.color};stroke:var(--surface)` }));
     const dot = svgEl('circle', { r: 4, 'stroke-width': 2, style: `fill:${s.color};stroke:var(--surface)`, visibility: 'hidden' });
     g.append(dot);
     svg.append(g);
-    groups.push(g);
     dots.push(dot);
   });
 
-  let currentFocus = initialFocus;
-  const setFocus = (idx) => {
-    currentFocus = idx;
-    svg.classList.toggle('focusing', idx >= 0);
-    groups.forEach((g, i) => g.classList.toggle('focus', idx === i));
-  };
-  setFocus(initialFocus);
-
-  const refTimes = seriesAll[0];
+  const forecast = ahead && seriesList.find(s => s.projected.length);
   const cursor = svgEl('line', { y1: m.top, y2: height - m.bottom, stroke: 'var(--axis)', 'stroke-width': 1, visibility: 'hidden' });
   svg.append(cursor);
-  const hit = svgEl('rect', { x: m.left, y: m.top, width: width - m.left - m.right, height: height - m.top - m.bottom, fill: 'transparent' });
-  hit.addEventListener('pointermove', (e) => {
+  const hit = svgEl('rect', { x: m.left, y: m.top, width: plotW, height: plotH, fill: 'transparent' });
+  hit.addEventListener('pointermove', e => {
     const box = svg.getBoundingClientRect();
-    const t = from + ((e.clientX - box.left) * (width / box.width) - m.left) / (width - m.left - m.right) * (to - from);
-    let bestIdx = 0;
-    let bestDist = Infinity;
-    for (let i = 0; i < refTimes.length; i++) {
-      const dist = Math.abs(refTimes[i].t - t);
-      if (dist < bestDist) { bestDist = dist; bestIdx = i; }
+    const px = (e.clientX - box.left) * width / box.width;
+    const t = from + (px - m.left) / plotW * (to - from);
+    let snapT = t;
+    let distance = 5;
+    for (const candidate of snapTimes) {
+      const d = Math.abs(x(candidate) - px);
+      if (d < distance) { distance = d; snapT = candidate; }
     }
-    const snapT = refTimes[bestIdx].t;
+    if (snapT > now && forecast) {
+      const points = forecast.projected;
+      snapT = points[Math.round((snapT - now) / (to - now) * (points.length - 1))].t;
+    }
     cursor.setAttribute('x1', x(snapT));
     cursor.setAttribute('x2', x(snapT));
     cursor.setAttribute('visibility', 'visible');
     const rows = [];
     seriesList.forEach((s, i) => {
-      const pt = seriesAll[i][bestIdx];
-      if (!pt || pt.used === null || (currentFocus >= 0 && currentFocus !== i)) {
+      const pt = lastReading(snapT > now ? s.projected : histories[i], snapT);
+      if (!pt || pt.used === null) {
         dots[i].setAttribute('visibility', 'hidden');
         return;
       }
-      dots[i].setAttribute('cx', x(pt.t));
+      dots[i].setAttribute('cx', x(snapT));
       dots[i].setAttribute('cy', y(pt.used));
       dots[i].setAttribute('visibility', 'visible');
-      rows.push({ color: s.color, value: fmtShare(pt.used), label: s.label });
+      const kind = snapT > now ? 'projected' : snapT === now ? 'live' : pt.observed && pt.t === snapT ? 'recorded' : 'held';
+      rows.push({ color: s.color, value: fmtShare(pt.used), label: s.label + ' (' + kind + ')' });
     });
     if (!rows.length) { hideTooltip(); return; }
-    showTooltip(e, fmtStamp(snapT) + (snapT > now ? ' (projected)' : ''), rows);
+    showTooltip(e, fmtReading(snapT), rows);
   });
   hit.addEventListener('pointerleave', () => {
     cursor.setAttribute('visibility', 'hidden');
-    dots.forEach((d) => d.setAttribute('visibility', 'hidden'));
+    dots.forEach(d => d.setAttribute('visibility', 'hidden'));
     hideTooltip();
   });
   svg.append(hit);
-  return setFocus;
 }
 
 /* ---------- plans ---------- */
@@ -2457,7 +2522,7 @@ async function detectAccountPlan(account) {
       return (info && info.plan) || 'Free';
     }
   } catch (err) {
-    if (err instanceof AuthError) throw err;
+    optionalLookup(err);
   }
   return '';
 }
@@ -2488,19 +2553,23 @@ async function loadPlans(current, quiet = false) {
     const allFiles = creds.files || [];
     const active = allFiles.filter((f) => !f.disabled);
     const needDetect = active.filter((f) => !detectedPlans.has(f.auth_index) && isOAuthAccount(f));
+    const publish = (checking) => {
+      plansData = { period, range, val, credentials: allFiles, checking };
+      data.credentials = allFiles;
+      document.getElementById('key-form').hidden = true;
+      document.getElementById('app').hidden = false;
+      sectionState('plans');
+      renderPlans();
+      document.getElementById('updated').textContent = checking ? 'Checking subscription plans…'
+        : 'Through ' + new Date(range.to).toLocaleTimeString() + ', every 5 min';
+    };
+    if (!plansData && needDetect.length) publish(true);
     await mapLimit(needDetect, 4, async (account) => {
-      if (!current()) return;
-      await detectAccountPlan(account);
+      if (current()) await detectAccountPlan(account);
     });
-    await health;
     if (!current()) return;
-    plansData = { period, range, val, credentials: allFiles, checkedAt: Date.now() };
-    data.credentials = allFiles;
-    document.getElementById('key-form').hidden = true;
-    document.getElementById('app').hidden = false;
-    sectionState('plans');
-    renderPlans();
-    document.getElementById('updated').textContent = 'Through ' + new Date(range.to).toLocaleTimeString() + ', every 5 min';
+    publish(false);
+    await health;
   } catch (err) {
     if (!current()) return;
     if (!quiet && !plansData) sectionState('plans', 'Could not load. Refresh to retry.');
@@ -2512,7 +2581,8 @@ const fmtMult = (x) => (x === null || x === undefined ? '-' : x.toFixed(x >= 10 
 
 function renderPlans() {
   if (!plansData) return;
-  const { range, val, credentials } = plansData;
+  const { range, val, credentials, checking } = plansData;
+  for (const id of ['plans-tiles', 'plans-table', 'plans-config']) document.getElementById(id).hidden = checking;
   const { days: effectiveDays, clamped } = effectiveRangeDays(range.from, range.to, val.data_since || 0);
   const configCosts = val.plan_costs || {};
   const sessionCosts = sessionPlanCosts();
@@ -2595,7 +2665,8 @@ function renderPlans() {
   if (unpricedCount > 0) notes.push(`${fmtInt(unpricedCount)} account${unpricedCount === 1 ? ' has' : 's have'} no default monthly price. Type a USD/month figure in the table to include ${unpricedCount === 1 ? 'it' : 'them'} in the per-dollar ranking.`);
   if (wholeAccountRows.some(r => r.unpricedTokens > 0)) notes.push('Unpriced tokens contribute $0 to the API estimate. See Cost quality in Usage.');
   if (projected && quotaGrouped.some((r) => r.sharedPlan)) notes.push('Rows marked shared plan divide into separate weekly buckets under one subscription fee.');
-  document.getElementById('plans-note').textContent = notes.join(' ');
+  document.getElementById('plans-note').textContent = checking
+    ? 'Plan names and subscription costs will update as providers respond.' : notes.join(' ');
 
   const tokenBasis = unit === 'pct' ? 'per weekly quota point' : unit === 'potential' ? 'per subscription dollar at full weekly quota' : 'per subscription dollar in the period';
   const dollarTitles = {
@@ -3000,13 +3071,15 @@ function reloadRequests() {
 
 /* ---------- loading ---------- */
 
+let viewRequests = new AbortController();
+let loadingView;
 let healthLoaded = false;
 
 function loadHealthIfNeeded(current) {
-  if (healthLoaded) return Promise.resolve();
+  if (healthLoaded && state.view === 'requests') return Promise.resolve();
   return api('health').then(
     (h) => { if (current()) { healthLoaded = true; renderHealth(h); } },
-    () => {},
+    (err) => { if (current()) showLoadError(err); },
   );
 }
 
@@ -3035,9 +3108,12 @@ function showLoadError(err) {
     showKeyForm(err.message);
     return;
   }
-  document.getElementById('key-form').hidden = true;
-  document.getElementById('app').hidden = false;
-  document.getElementById('load-error').textContent = 'Could not load analytics: ' + err.message;
+  const message = 'Could not load analytics. ' + err.message;
+  if (document.getElementById('app').hidden) {
+    showKeyForm(message);
+    return;
+  }
+  document.getElementById('load-error').textContent = message;
 }
 
 let loadSeq = 0;
@@ -3069,6 +3145,9 @@ function refreshFilters() {
 function refresh(quiet, reuse = false) {
   clearTimeout(autoRefresh.timer);
   const wantQuiet = Boolean(quiet);
+  if (loadingView !== state.view || loadingView === 'limits' || loadingView === 'plans') {
+    viewRequests.abort();
+  }
   if (refreshPromise) {
     // A full refresh must still renew the range when filters change while
     // it is queued, and an interactive refresh must clear an earlier quiet
@@ -3083,6 +3162,8 @@ function refresh(quiet, reuse = false) {
   refreshQuiet = wantQuiet;
   refreshPromise = (async () => {
     do {
+      if (viewRequests.signal.aborted) viewRequests = new AbortController();
+      loadingView = state.view;
       const reuseRange = refreshReuse;
       const isQuiet = refreshQuiet;
       refreshPending = false;
@@ -3431,6 +3512,7 @@ function restoreEmailPrivacy() {
 
 function showView(view) {
   state.view = view;
+  document.getElementById('updated').textContent = '';
   try { sessionStorage.setItem(VIEW_STORE, view); } catch (_) { /* storage blocked: applies to this page only */ }
   pressed('.nav-bar', 'data-view', view);
   for (const node of document.querySelectorAll('.data-only')) node.hidden = view !== 'usage' && view !== 'requests';
@@ -3456,96 +3538,121 @@ document.getElementById('key-form').addEventListener('submit', (e) => {
   document.getElementById('key-input').value = '';
   refresh();
 });
-document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
-  if (state.view === b.dataset.view) return;
-  showView(b.dataset.view);
-  const hasCached = (state.view === 'usage' && Boolean(data.summary) && matchesSelection())
-    || (state.view === 'limits' && Boolean(limitsData))
-    || (state.view === 'plans' && Boolean(plansData) && plansData.period === plansEffectivePeriod())
-    || (state.view === 'requests' && Boolean(data.requests) && matchesSelection());
-  if (state.view === 'usage' && data.summary && matchesSelection()) {
-    renderDaily(); renderDrift(); renderBurn();
-    if (document.getElementById('latency').open && data.latency) renderLatency();
-  } else if (state.view === 'limits' && limitsData) {
-    drawTrends();
-  }
-  refresh(hasCached);
-}));
-document.getElementById('toggle-emails').addEventListener('click', () => {
-  applyEmailPrivacy(!document.body.classList.contains('hide-emails'));
-});
-document.getElementById('refresh-now').addEventListener('click', () => refresh());
-document.getElementById('change-key').addEventListener('click', () => { ++loadSeq; refreshPending = false; clearTimeout(autoRefresh.timer); forgetKey(); showKeyForm(''); });
-document.getElementById('auto-refresh').addEventListener('change', (e) => {
-  try { sessionStorage.setItem(AUTO_REFRESH_STORE, e.target.value); } catch (_) { /* storage blocked: applies to this page only */ }
-  scheduleAutoRefresh();
-});
-document.getElementById('req-refresh').addEventListener('change', (e) => {
-  try { sessionStorage.setItem(REQ_REFRESH_STORE, e.target.value); } catch (_) { /* storage blocked: applies to this page only */ }
-  scheduleAutoRefresh();
-});
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && autoRefresh.due) refresh(true);
 });
-document.getElementById('f-period').addEventListener('change', (e) => { state.period = e.target.value; refreshFilters(); });
-for (const name of ['provider', 'model', 'client', 'account']) {
-  document.getElementById('f-' + name).addEventListener('change', (e) => { state[name] = e.target.value; refreshFilters(); });
+
+// Discard all rendered results, including hidden tables, filter options and
+// closures holding account data, when the management session changes.
+const blankApp = document.getElementById('app').cloneNode(true);
+
+function resetDashboard() {
+  document.getElementById('app').replaceWith(blankApp.cloneNode(true));
+  document.getElementById('load-error').textContent = '';
+  hideTooltip();
+  tooltip.replaceChildren();
+  pendingTrends = [];
+  slots = {};
+  providerColor = providerPalette();
+  Object.assign(state, initialState());
+  clearSessionPlanCosts();
+  wireDashboard();
+  applyEmailPrivacy(true);
+  restoreAutoRefresh();
+  showView('usage');
 }
-document.getElementById('f-apikey').addEventListener('change', (e) => {
-  const v = e.target.value.trim().toLowerCase();
-  e.target.setCustomValidity(/^([0-9a-f]{12})?$/.test(v) ? '' : 'Use the 12 hex characters from the API key breakdown.');
-  if (!e.target.reportValidity()) return;
-  state.apiKey = v;
-  refreshFilters();
-});
-document.querySelectorAll('[data-daily]').forEach((b) => b.addEventListener('click', () => {
-  state.dailyMode = b.dataset.daily; pressed('#daily', 'data-daily', state.dailyMode); renderDaily();
-}));
-document.querySelectorAll('[data-stat]').forEach((b) => b.addEventListener('click', () => {
-  state.driftStat = b.dataset.stat; pressed('#drift', 'data-stat', state.driftStat); renderDrift();
-}));
-document.getElementById('drift-scale').addEventListener('change', e => { state.driftScale = e.target.value; renderDrift(); });
-document.getElementById('drift-sample').addEventListener('change', e => { state.driftMinimum = Number(e.target.value); renderDrift(); });
-document.getElementById('drift-metric').addEventListener('change', (e) => { state.driftMetric = e.target.value; renderDrift(); });
-for (const section of DETAIL_SECTIONS) {
-  document.getElementById(section).addEventListener('toggle', () => refreshDetail(section));
-}
-document.querySelectorAll('[data-req-sort]').forEach((b) => b.addEventListener('click', () => {
-  state.reqSort = b.dataset.reqSort; state.reqOffset = 0; pressed('#requests', 'data-req-sort', state.reqSort);
-  reloadRequests();
-}));
-document.getElementById('req-outcome').addEventListener('change', (e) => { state.reqOutcome = e.target.value; state.reqOffset = 0; reloadRequests(); });
-document.getElementById('req-prev').addEventListener('click', () => { state.reqOffset = Math.max(0, state.reqOffset - REQUESTS_PAGE); reloadRequests(); });
-document.getElementById('req-next').addEventListener('click', () => { state.reqOffset += REQUESTS_PAGE; reloadRequests(); });
-document.getElementById('drift-group').addEventListener('change', (e) => {
-  state.driftGroup = e.target.value;
-  state.driftSelection.clear();
-  refreshGroup('drift');
-});
-document.querySelectorAll('[data-by]').forEach((b) => b.addEventListener('click', () => {
-  state.by = b.dataset.by; pressed('#breakdown', 'data-by', state.by);
-  refreshGroup('breakdown');
-}));
-document.getElementById('plans-period').addEventListener('change', (e) => {
-  state.period = e.target.value;
-  document.getElementById('f-period').value = state.period;
-  refresh();
-});
-document.getElementById('plans-sort').addEventListener('change', (e) => {
-  state.plansSort = e.target.value;
-  if (state.plansSort === 'potential' || state.plansSort === 'cycleUSD') {
-    state.plansUnit = 'potential';
-    document.getElementById('plans-unit').value = state.plansUnit;
-  } else if (state.plansSort === 'realized' || state.plansSort === 'recordedUSD') {
-    state.plansUnit = 'realized';
-    document.getElementById('plans-unit').value = state.plansUnit;
+
+function wireDashboard() {
+  document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
+    if (state.view === b.dataset.view) return;
+    showView(b.dataset.view);
+    const hasCached = (state.view === 'usage' && Boolean(data.summary) && matchesSelection())
+      || (state.view === 'limits' && Boolean(limitsData))
+      || (state.view === 'plans' && Boolean(plansData) && plansData.period === plansEffectivePeriod())
+      || (state.view === 'requests' && Boolean(data.requests) && matchesSelection());
+    if (state.view === 'usage' && data.summary && matchesSelection()) {
+      renderDaily(); renderDrift(); renderBurn();
+      if (document.getElementById('latency').open && data.latency) renderLatency();
+    } else if (state.view === 'limits' && limitsData) {
+      drawTrends();
+    }
+    refresh(hasCached);
+  }));
+  document.getElementById('toggle-emails').addEventListener('click', () => {
+    applyEmailPrivacy(!document.body.classList.contains('hide-emails'));
+  });
+  document.getElementById('refresh-now').addEventListener('click', () => refresh());
+  document.getElementById('change-key').addEventListener('click', () => { ++loadSeq; refreshPending = false; forgetKey(); showKeyForm(''); });
+  document.getElementById('auto-refresh').addEventListener('change', (e) => {
+    try { sessionStorage.setItem(AUTO_REFRESH_STORE, e.target.value); } catch (_) { /* storage blocked: applies to this page only */ }
+    scheduleAutoRefresh();
+  });
+  document.getElementById('req-refresh').addEventListener('change', (e) => {
+    try { sessionStorage.setItem(REQ_REFRESH_STORE, e.target.value); } catch (_) { /* storage blocked: applies to this page only */ }
+    scheduleAutoRefresh();
+  });
+  document.getElementById('f-period').addEventListener('change', (e) => { state.period = e.target.value; refreshFilters(); });
+  for (const name of ['provider', 'model', 'client', 'account']) {
+    document.getElementById('f-' + name).addEventListener('change', (e) => { state[name] = e.target.value; refreshFilters(); });
   }
-  renderPlans();
-});
-document.getElementById('plans-unit').addEventListener('change', (e) => { state.plansUnit = e.target.value; renderPlans(); });
-document.querySelectorAll('[data-plans-group]').forEach((b) => b.addEventListener('click', () => {
-  state.plansGroup = b.dataset.plansGroup; pressed('#plans', 'data-plans-group', state.plansGroup); renderPlans();
-}));
+  document.getElementById('f-apikey').addEventListener('change', (e) => {
+    const v = e.target.value.trim().toLowerCase();
+    e.target.setCustomValidity(/^([0-9a-f]{12})?$/.test(v) ? '' : 'Use the 12 hex characters from the API key breakdown.');
+    if (!e.target.reportValidity()) return;
+    state.apiKey = v;
+    refreshFilters();
+  });
+  document.querySelectorAll('[data-daily]').forEach((b) => b.addEventListener('click', () => {
+    state.dailyMode = b.dataset.daily; pressed('#daily', 'data-daily', state.dailyMode); renderDaily();
+  }));
+  document.querySelectorAll('[data-stat]').forEach((b) => b.addEventListener('click', () => {
+    state.driftStat = b.dataset.stat; pressed('#drift', 'data-stat', state.driftStat); renderDrift();
+  }));
+  document.getElementById('drift-scale').addEventListener('change', e => { state.driftScale = e.target.value; renderDrift(); });
+  document.getElementById('drift-sample').addEventListener('change', e => { state.driftMinimum = Number(e.target.value); renderDrift(); });
+  document.getElementById('drift-metric').addEventListener('change', (e) => { state.driftMetric = e.target.value; renderDrift(); });
+  for (const section of DETAIL_SECTIONS) {
+    document.getElementById(section).addEventListener('toggle', () => refreshDetail(section));
+  }
+  document.querySelectorAll('[data-req-sort]').forEach((b) => b.addEventListener('click', () => {
+    state.reqSort = b.dataset.reqSort; state.reqOffset = 0; pressed('#requests', 'data-req-sort', state.reqSort);
+    reloadRequests();
+  }));
+  document.getElementById('req-outcome').addEventListener('change', (e) => { state.reqOutcome = e.target.value; state.reqOffset = 0; reloadRequests(); });
+  document.getElementById('req-prev').addEventListener('click', () => { state.reqOffset = Math.max(0, state.reqOffset - REQUESTS_PAGE); reloadRequests(); });
+  document.getElementById('req-next').addEventListener('click', () => { state.reqOffset += REQUESTS_PAGE; reloadRequests(); });
+  document.getElementById('drift-group').addEventListener('change', (e) => {
+    state.driftGroup = e.target.value;
+    state.driftSelection.clear();
+    refreshGroup('drift');
+  });
+  document.querySelectorAll('[data-by]').forEach((b) => b.addEventListener('click', () => {
+    state.by = b.dataset.by; pressed('#breakdown', 'data-by', state.by);
+    refreshGroup('breakdown');
+  }));
+  document.getElementById('plans-period').addEventListener('change', (e) => {
+    state.period = e.target.value;
+    document.getElementById('f-period').value = state.period;
+    refresh();
+  });
+  document.getElementById('plans-sort').addEventListener('change', (e) => {
+    state.plansSort = e.target.value;
+    if (state.plansSort === 'potential' || state.plansSort === 'cycleUSD') {
+      state.plansUnit = 'potential';
+      document.getElementById('plans-unit').value = state.plansUnit;
+    } else if (state.plansSort === 'realized' || state.plansSort === 'recordedUSD') {
+      state.plansUnit = 'realized';
+      document.getElementById('plans-unit').value = state.plansUnit;
+    }
+    renderPlans();
+  });
+  document.getElementById('plans-unit').addEventListener('change', (e) => { state.plansUnit = e.target.value; renderPlans(); });
+  document.querySelectorAll('[data-plans-group]').forEach((b) => b.addEventListener('click', () => {
+    state.plansGroup = b.dataset.plansGroup; pressed('#plans', 'data-plans-group', state.plansGroup); renderPlans();
+  }));
+}
+
+wireDashboard();
 
 let resizeTimer = 0;
 new ResizeObserver(() => {

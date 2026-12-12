@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# End-to-end smoke test: stock CLIProxyAPI v8.0.71 loads the plugin, proxies
-# one request to a stub upstream, and the plugin records it with the client
+# End-to-end smoke test: stock CLIProxyAPI loads the plugin, proxies
+# two requests to a stub upstream, and the plugin records them with the client
 # version taken from the inbound User-Agent. Proves the TraceID join and the
 # host.http.do price download against a real host.
 #
@@ -9,8 +9,8 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 CACHE=${CPA_ANALYTICS_CACHE:-$HOME/.cache/cpa-analytics}
-CPA_SRC=${CPA_SRC:-$CACHE/CLIProxyAPI}
-CPA_TAG=v8.0.71
+CPA_SRC=${CPA_SRC:-$CACHE/CLIProxyAPI${CPA_TAG:+-$CPA_TAG}}
+CPA_TAG=${CPA_TAG:-v8.0.71}
 WORK=$CACHE/build/e2e
 CPA_PORT=${CPA_PORT:-18318}
 STUB_PORT=${STUB_PORT:-18319}
@@ -33,7 +33,7 @@ for port in "$CPA_PORT" "$STUB_PORT"; do
 done
 
 rm -rf "$WORK"
-mkdir -p "$WORK/plugins" "$WORK/data"
+mkdir -p "$WORK/plugins" "$WORK/data" "$WORK/home"
 echo "building CLIProxyAPI $CPA_TAG"
 (cd "$CPA_SRC" && CGO_ENABLED=1 go build -buildvcs=false -o "$WORK/cpa" ./cmd/server)
 if [ -n "${PLUGIN_SO:-}" ]; then
@@ -74,7 +74,8 @@ YAML
 
 python3 "$ROOT/test/e2e/stub_upstream.py" "$STUB_PORT" 2>"$WORK/stub.log" &
 STUB_PID=$!
-(cd "$WORK" && exec ./cpa -config "$WORK/config.yaml" >"$WORK/cpa.log" 2>&1) &
+# Exercise the default auth directory without loading any real credentials.
+(cd "$WORK" && export HOME="$WORK/home" && exec ./cpa -config "$WORK/config.yaml" >"$WORK/cpa.log" 2>&1) &
 CPA_PID=$!
 trap 'kill $CPA_PID $STUB_PID 2>/dev/null || true' EXIT
 
@@ -123,12 +124,19 @@ mgmt "breakdown?by=account" | check "rows grouped by account" 'len(d["rows"]) ==
 mgmt "breakdown?by=provider" | check "rows grouped by provider" 'len(d["rows"]) == 1 and d["rows"][0]["requests"] == 2'
 mgmt "drift?group=response_model" | check "drift includes output_total and cost_usd" 'len(d["points"]) == 1 and d["points"][0]["median"]["output_total"] > 0 and d["points"][0]["median"]["cost_usd"] > 0'
 mgmt errors | check "errors route returns empty list on success" 'd["total"] == 0 and d["rows"] == []'
-errors_code=$(curl -s -o /dev/null -w '%{http_code}' "$API/errors")
-[ "$errors_code" = 401 ] && echo "ok   errors require the key" || fail "errors without key returned $errors_code"
-options_code=$(curl -s -o /dev/null -w '%{http_code}' "$API/options")
-[ "$options_code" = 401 ] && echo "ok   options require the key" || fail "options without key returned $options_code"
-code=$(curl -s -o /dev/null -w '%{http_code}' "$API/summary")
-[ "$code" = 401 ] && echo "ok   management routes require the key" || fail "summary without key returned $code"
-curl -fsS "http://127.0.0.1:$CPA_PORT/v0/resource/plugins/cpa-analytics/dashboard" | grep 'id="drift"' > /dev/null \
-  && echo "ok   dashboard served" || fail "dashboard not served"
+curl -fsS -H "Authorization: Bearer $MGMT_KEY" "http://127.0.0.1:$CPA_PORT/v8/management/credentials" |
+  check "credential list for the Limits tab" 'isinstance(d["files"], list)'
+for _ in $(seq 1 12); do
+  mgmt health | python3 -c 'import json,sys; sys.exit(bool(json.load(sys.stdin)["quota_poller"].get("last_error")))' && break
+  sleep 0.5
+done
+mgmt health | check "quota poller can list credentials after startup" 'not d["quota_poller"].get("last_error")'
+for route in errors options summary limit-history; do
+  code=$(curl -sS -o /dev/null -w '%{http_code}' "$API/$route")
+  [ "$code" = 401 ] || fail "$route without key returned $code"
+  echo "ok   key required for $route"
+done
+curl -fsS "http://127.0.0.1:$CPA_PORT/v0/resource/plugins/cpa-analytics/dashboard" |
+  grep 'id="drift"' > /dev/null || fail "dashboard not served"
+echo "ok   dashboard served"
 echo "e2e passed"

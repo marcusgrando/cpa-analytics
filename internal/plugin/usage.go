@@ -43,7 +43,6 @@ func RowFromRecord(rec pluginapi.UsageRecord, ua string) store.Row {
 		ResponseModel:        rec.ResponseModel,
 		APIKeyHash:           hashAPIKey(rec.APIKey),
 		AccessProvider:       rec.AccessProvider,
-		Source:               rec.Source,
 		SessionID:            rec.SessionID,
 		ParentSessionID:      rec.ParentSessionID,
 		ReasoningEffort:      rec.ReasoningEffort,

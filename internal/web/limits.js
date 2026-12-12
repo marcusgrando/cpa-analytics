@@ -84,7 +84,8 @@ function parseTime(iso) {
 }
 
 function limitWindow(id, label, used, resetsAt, lengthMs) {
-  return { id, label, used: Number(used) || 0, resetsAt, lengthMs };
+  if (!Number.isFinite(used) || used < 0) throw new Error('The provider returned an invalid usage percentage.');
+  return { id, label, used, resetsAt, lengthMs };
 }
 
 function parseClaudeUsage(body) {
@@ -506,6 +507,15 @@ function fmtDuration(ms) {
 // limit-history route: {t, weekly_pct, weekly_reset}, oldest first, with
 // weekly_reset 0 when unknown.
 
+function validHistory(history) {
+  return Array.isArray(history?.accounts) && history.accounts.every(a =>
+    typeof a?.auth_index === 'string' && a.auth_index !== '' && Array.isArray(a.points) &&
+    a.points.every((p, i) =>
+      Number.isSafeInteger(p?.t) && p.t >= 0 && (!i || p.t >= a.points[i - 1].t) &&
+      Number.isFinite(p.weekly_pct) && p.weekly_pct >= 0 &&
+      Number.isSafeInteger(p.weekly_reset) && p.weekly_reset >= 0));
+}
+
 // RESET_JITTER matches the plugin's tolerance for resets a provider
 // recomputes per response.
 const RESET_JITTER = LIMIT_HOUR;
@@ -569,25 +579,25 @@ function withLiveReading(points, live, now) {
 
 const sameCycle = (a, b) => Math.abs(a.weekly_reset - b.weekly_reset) <= RESET_JITTER;
 
-// burnRate is the weekly points an account gained per hour over the window
-// ending at now. It measures from the window start when the reading there
-// belongs to the current cycle, otherwise from the cycle's first reading in
-// the window. Null when one reading is all there is to go on.
-function burnRate(points, now, windowMs) {
+// Use the value held at the window start only if it belongs to this cycle.
+function burnBaseline(points, now, windowMs) {
   const latest = lastReading(points, now);
-  if (!latest) return null;
-  if (latest.weekly_reset > 0 && latest.weekly_reset <= now) return 0;
+  if (!latest || (latest.weekly_reset > 0 && latest.weekly_reset <= now)) return null;
   const start = now - windowMs;
   const before = lastReading(points, start);
-  let base;
   if (before && sameCycle(before, latest) && !(before.weekly_reset > 0 && before.weekly_reset <= start)) {
-    base = { t: start, pct: before.weekly_pct };
-  } else {
-    const first = points.find((p) => p.t > start && p.t <= now && sameCycle(p, latest));
-    if (!first || first === latest || !(now > first.t)) return null;
-    base = { t: first.t, pct: first.weekly_pct };
+    return { t: start, weekly_pct: before.weekly_pct };
   }
-  return Math.max(0, (latest.weekly_pct - base.pct) / ((now - base.t) / LIMIT_HOUR));
+  const first = points.find(p => p.t > start && p.t < now && sameCycle(p, latest));
+  return first && first !== latest ? first : null;
+}
+
+// Weekly percentage points used per hour since the baseline.
+function burnRate(points, now, windowMs, base = burnBaseline(points, now, windowMs)) {
+  const latest = lastReading(points, now);
+  if (latest && latest.weekly_reset > 0 && latest.weekly_reset <= now) return 0;
+  if (!base) return null;
+  return Math.max(0, (latest.weekly_pct - base.weekly_pct) / ((now - base.t) / LIMIT_HOUR));
 }
 
 // projectedUsed runs one account forward at its rate: it stops at the limit
@@ -624,6 +634,74 @@ function projectPool(members, now, horizonMs, stepMs) {
   return { points, firstFull, poolFull };
 }
 
+// The left edge of a zoomed chart can hold a known value, but it is never
+// a new observation just because the user changed the range.
+function historyWindow(points, from) {
+  const visible = points.filter(p => p.t >= from);
+  if (visible[0]?.t !== from) {
+    visible.unshift({ t: from, used: lastReading(points, from)?.used ?? null, observed: false });
+  }
+  return visible;
+}
+
+function weeklyTrend(members, now, incomplete = false) {
+  const week = 7 * LIMIT_DAY;
+  const step = 15 * 60000;
+  const from = now - week;
+  const times = new Set([from, now]);
+  const observations = new Set();
+  let lastRecorded = null;
+  let sampleMs = LIMIT_DAY;
+
+  const accounts = members.map(m => {
+    for (const [i, p] of m.points.entries()) {
+      if (p.t >= from && p.t <= now) observations.add(p.t);
+      if (p.t <= now && (lastRecorded === null || p.t > lastRecorded)) lastRecorded = p.t;
+      const next = m.points[i + 1]?.t ?? now;
+      if (p.weekly_reset > Math.max(from, p.t) && p.weekly_reset < next) times.add(p.weekly_reset);
+    }
+    const points = withLiveReading(m.points, m, now);
+    const base = burnBaseline(points, now, LIMIT_DAY);
+    sampleMs = Math.min(sampleMs, base ? now - base.t : 0);
+    return { ...m, points, rate: burnRate(points, now, LIMIT_DAY, base) };
+  });
+  if (lastRecorded === null) return null;
+
+  // Keep the actual timestamp of each reading. For large pools, bound the
+  // number of pooled samples to the history route's 15-minute resolution.
+  if (observations.size > week / step) {
+    const buckets = new Map();
+    for (const t of observations) {
+      const bucket = Math.floor(t / step);
+      buckets.set(bucket, Math.max(t, buckets.get(bucket) ?? t));
+    }
+    for (const t of buckets.values()) times.add(t);
+  } else {
+    for (const t of observations) times.add(t);
+  }
+  const recorded = poolHistory(accounts, [...times].sort((a, b) => a - b));
+  let change = null;
+  for (const [i, p] of recorded.entries()) {
+    p.observed = observations.has(p.t);
+    const prev = recorded[i - 1];
+    if (prev && prev.used !== null && p.used !== null && prev.used !== p.used) {
+      change = { t: p.t, before: prev.used, after: p.used };
+    }
+  }
+
+  // A short cycle can turn a single rounded point into a large hourly rate.
+  // Still report a limit already reached even when we cannot project ahead.
+  const ready = !incomplete && sampleMs === LIMIT_DAY && accounts.every(m => m.rate !== null);
+  const weights = weightsOf(accounts);
+  const rate24 = ready ? accounts.reduce((sum, m, i) => sum + weights[i] * m.rate, 0) / weights.reduce((a, b) => a + b, 0) : null;
+  const projection = projectPool(accounts, now, ready ? week : 0, step);
+  return {
+    recorded, lastRecorded, change, sampleMs, rate24, incomplete,
+    projected: ready ? projection.points : [],
+    firstFull: projection.firstFull, poolFull: projection.poolFull,
+  };
+}
+
 async function mapLimit(items, limit, fn) {
   const out = new Array(items.length);
   let next = 0;
@@ -642,6 +720,6 @@ if (typeof module !== 'undefined') {
     claudeWeight, claudePlan, codexWeight, codexPlan, parseClaudeUsage, parseCodexUsage,
     parseAntigravityPlan, parseAntigravityUsage, parseAntigravityQuotaSummary, parseGeminiPlan, parseGeminiQuota, parseDevinSignals, parseKimiUsage, summarizeCredentialStatus,
     accountWindows, poolWindow, pools, accountProblem, mapLimit, fmtDuration, parseClaudeSpend,
-    readingAt, poolHistory, burnRate, projectPool, withLiveReading,
+    readingAt, poolHistory, burnRate, projectPool, withLiveReading, weeklyTrend, historyWindow,
   };
 }
