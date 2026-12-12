@@ -119,10 +119,10 @@ func TestAntigravityQuotaPollerFeedsHistoryBurnAndPlans(t *testing.T) {
 		t.Fatalf("register failed: %s", out)
 	}
 
-	// Wait for initial poll from register().
+	// Polls increments before the initial quota snapshots are committed.
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if p.Health().QuotaPoller.Polls >= 1 {
+		if p.Health().QuotaPoller.Snapshots >= 3 {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
