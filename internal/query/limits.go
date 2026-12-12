@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -80,6 +81,7 @@ const (
 // points gained and what the rows after the first reading, up to the second,
 // cost. at is the second reading.
 type weeklyPair struct {
+	requests int64
 	at       int64
 	pct      float64
 	cost     float64
@@ -124,6 +126,33 @@ func rejectPartialAccountFilters(f Filter) error {
 	return nil
 }
 
+// Both readers visit a single account in time order. Retain only the
+// current timestamp to count a split bill once without merging WebSocket turns.
+type callCounter struct {
+	at   int64
+	seen map[string]bool
+}
+
+func (c *callCounter) count(at int64, key string) int64 {
+	if key == "" {
+		return 0
+	}
+	if c.seen == nil {
+		c.seen = make(map[string]bool)
+	}
+	if c.at != at {
+		clear(c.seen)
+		c.at = at
+	}
+	if c.seen[key] {
+		return 0
+	}
+	c.seen[key] = true
+	return 1
+}
+
+const successfulCall = "CASE WHEN generate = 1 AND failed = 0 THEN " + callExpr + " ELSE '' END"
+
 // weeklyCycles walks each account's rows in time order. Only pairs with both
 // readings at or after measureFrom contribute tokens, cost and quota movement. A
 // reading whose reset moved by more than resetJitterMillis starts a new cycle.
@@ -136,7 +165,7 @@ func weeklyCycles(db querier, f Filter, table *pricing.Table, measureFrom int64)
 		where += " AND (requested_at >= ? OR (limit_weekly_pct IS NOT NULL AND limit_weekly_reset IS NOT NULL))"
 		args = append(args, measureFrom)
 	}
-	rows, err := db.Query(`SELECT auth_index, provider, requested_at, (`+modelExpr+`), (`+tierExpr+`), `+
+	rows, err := db.Query(`SELECT auth_index, provider, requested_at, `+successfulCall+`, (`+modelExpr+`), (`+tierExpr+`), `+
 		`uncached_input, cache_read, cache_write, output_non_reasoning, output_reasoning, unclassified, limit_weekly_pct, limit_weekly_reset
 		FROM requests WHERE auth_index <> '' AND `+where+` ORDER BY auth_index, provider, requested_at, id`, args...)
 	if err != nil {
@@ -146,9 +175,11 @@ func weeklyCycles(db querier, f Filter, table *pricing.Table, measureFrom int64)
 
 	p := newPricer(table)
 	var (
+		counter    callCounter
 		cycles     []weeklyCycle
 		cur        *weeklyCycle
 		earlyUntil int64
+		spanCalls  int64
 		spanCost   float64
 		spanUnpr   int64
 		spanTokens Tokens
@@ -161,20 +192,21 @@ func weeklyCycles(db querier, f Filter, table *pricing.Table, measureFrom int64)
 	}
 	for rows.Next() {
 		var (
-			acct, provider, model, tier string
-			at                          int64
-			tokens                      Tokens
-			pct                         sql.NullFloat64
-			reset                       sql.NullInt64
+			acct, provider, model, tier, call string
+			at                                int64
+			tokens                            Tokens
+			pct                               sql.NullFloat64
+			reset                             sql.NullInt64
 		)
-		targets := append([]any{&acct, &provider, &at, &model, &tier}, tokens.scanTargets()...)
+		targets := append([]any{&acct, &provider, &at, &call, &model, &tier}, tokens.scanTargets()...)
 		if err := rows.Scan(append(targets, &pct, &reset)...); err != nil {
 			return nil, fmt.Errorf("weekly cycles scan: %w", err)
 		}
 		if cur != nil && (acct != cur.account || provider != cur.provider) {
 			flush()
 			earlyUntil = 0
-			spanCost, spanUnpr, spanTokens = 0, 0, Tokens{}
+			counter = callCounter{}
+			spanCalls, spanCost, spanUnpr, spanTokens = 0, 0, 0, Tokens{}
 		}
 		hasReading := pct.Valid && reset.Valid
 		sameCycle := hasReading && cur != nil && abs(reset.Int64-cur.reset) <= resetJitterMillis
@@ -187,13 +219,14 @@ func weeklyCycles(db querier, f Filter, table *pricing.Table, measureFrom int64)
 			continue
 		}
 		cost, quality := p.price(model, tier, tokens.input(), tokens)
+		spanCalls += counter.count(at, call)
 		spanCost += cost
 		spanUnpr += quality.UnpricedTokens
 		spanTokens.add(tokens)
 		if hasReading {
 			if sameCycle {
 				if cur.lastAt >= measureFrom && pct.Float64 >= cur.lastPct {
-					cur.pairs = append(cur.pairs, weeklyPair{at: at, pct: pct.Float64 - cur.lastPct, cost: spanCost, unpriced: spanUnpr, tokens: spanTokens})
+					cur.pairs = append(cur.pairs, weeklyPair{at: at, requests: spanCalls, pct: pct.Float64 - cur.lastPct, cost: spanCost, unpriced: spanUnpr, tokens: spanTokens})
 				}
 				cur.reset, cur.lastPct, cur.lastAt = reset.Int64, pct.Float64, at
 			} else {
@@ -203,7 +236,7 @@ func weeklyCycles(db querier, f Filter, table *pricing.Table, measureFrom int64)
 				}
 				cur = &weeklyCycle{account: acct, provider: provider, reset: reset.Int64, lastPct: pct.Float64, lastAt: at}
 			}
-			spanCost, spanUnpr, spanTokens = 0, 0, Tokens{}
+			spanCalls, spanCost, spanUnpr, spanTokens = 0, 0, 0, Tokens{}
 		}
 		if at < earlyUntil && cur != nil {
 			cur.afterEarlyResetUSD += cost
@@ -314,6 +347,7 @@ func sanitizePolledSnapshots(snaps []polledReading) []polledReading {
 }
 
 type polledReq struct {
+	requests int64
 	at       int64
 	cost     float64
 	unpriced int64
@@ -368,7 +402,7 @@ func polledWeeklyCycles(db querier, f Filter, table *pricing.Table, measureFrom 
 		reqFilter.From = time.UnixMilli(measureFrom)
 	}
 	reqWhere, reqArgs := reqFilter.where(true)
-	reqRows, err := db.Query(`SELECT auth_index, provider, requested_at, (`+modelExpr+`), (`+tierExpr+`), `+
+	reqRows, err := db.Query(`SELECT auth_index, provider, requested_at, `+successfulCall+`, (`+modelExpr+`), (`+tierExpr+`), `+
 		`uncached_input, cache_read, cache_write, output_non_reasoning, output_reasoning, unclassified
 		FROM requests WHERE auth_index <> '' AND `+reqWhere+` ORDER BY auth_index, lower(provider), requested_at, id`, reqArgs...)
 	if err != nil {
@@ -378,11 +412,12 @@ func polledWeeklyCycles(db querier, f Filter, table *pricing.Table, measureFrom 
 
 	p := newPricer(table)
 	reqsByGroup := map[groupKey][]polledReq{}
+	counters := map[groupKey]*callCounter{}
 	for reqRows.Next() {
-		var acct, prov, model, tier string
+		var acct, prov, model, tier, call string
 		var at int64
 		var tokens Tokens
-		if err := reqRows.Scan(append([]any{&acct, &prov, &at, &model, &tier}, tokens.scanTargets()...)...); err != nil {
+		if err := reqRows.Scan(append([]any{&acct, &prov, &at, &call, &model, &tier}, tokens.scanTargets()...)...); err != nil {
 			return nil, fmt.Errorf("polled weekly requests scan: %w", err)
 		}
 		gid, _ := antigravityModelGroup(model)
@@ -391,7 +426,10 @@ func polledWeeklyCycles(db querier, f Filter, table *pricing.Table, measureFrom 
 			continue
 		}
 		cost, quality := p.price(model, tier, tokens.input(), tokens)
-		reqsByGroup[gk] = append(reqsByGroup[gk], polledReq{at: at, cost: cost, unpriced: quality.UnpricedTokens, tokens: tokens})
+		if counters[gk] == nil {
+			counters[gk] = &callCounter{}
+		}
+		reqsByGroup[gk] = append(reqsByGroup[gk], polledReq{requests: counters[gk].count(at, call), at: at, cost: cost, unpriced: quality.UnpricedTokens, tokens: tokens})
 	}
 	if err := reqRows.Err(); err != nil {
 		return nil, fmt.Errorf("polled weekly requests rows: %w", err)
@@ -408,6 +446,7 @@ func polledWeeklyCycles(db querier, f Filter, table *pricing.Table, measureFrom 
 			zeroAt     int64
 			hasZero    bool
 			earlyUntil int64
+			spanCalls  int64
 			spanCost   float64
 			spanUnpr   int64
 			spanTokens Tokens
@@ -420,6 +459,7 @@ func polledWeeklyCycles(db querier, f Filter, table *pricing.Table, measureFrom 
 			}
 		}
 		consumeReq := func(r polledReq) {
+			spanCalls += r.requests
 			spanCost += r.cost
 			spanUnpr += r.unpriced
 			spanTokens.add(r.tokens)
@@ -453,7 +493,7 @@ func polledWeeklyCycles(db querier, f Filter, table *pricing.Table, measureFrom 
 					if !hasZero || zeroAt < measureFrom {
 						hasZero = true
 						zeroAt = sn.at
-						spanCost, spanUnpr, spanTokens = 0, 0, Tokens{}
+						spanCalls, spanCost, spanUnpr, spanTokens = 0, 0, 0, Tokens{}
 					}
 				}
 				for ri < len(reqs) && reqs[ri].at == sn.at {
@@ -484,7 +524,7 @@ func polledWeeklyCycles(db querier, f Filter, table *pricing.Table, measureFrom 
 					cur = &weeklyCycle{account: gk.authIndex, provider: prov, group: gk.group, groupLabel: label, reset: sn.reset.Int64, lastPct: sn.pct, lastAt: sn.at}
 				}
 				hasZero = false
-				spanCost, spanUnpr, spanTokens = 0, 0, Tokens{}
+				spanCalls, spanCost, spanUnpr, spanTokens = 0, 0, 0, Tokens{}
 				continue
 			}
 			// Within one polled cycle, Google's remainingFraction rises during
@@ -497,11 +537,11 @@ func polledWeeklyCycles(db querier, f Filter, table *pricing.Table, measureFrom 
 				cur.reset, cur.lastAt = sn.reset.Int64, sn.at
 				if prevAt < measureFrom {
 					cur.lastPct = sn.pct
-					spanCost, spanUnpr, spanTokens = 0, 0, Tokens{}
+					spanCalls, spanCost, spanUnpr, spanTokens = 0, 0, 0, Tokens{}
 				} else if sn.pct != cur.lastPct {
-					cur.pairs = append(cur.pairs, weeklyPair{at: sn.at, pct: sn.pct - cur.lastPct, cost: spanCost, unpriced: spanUnpr, tokens: spanTokens})
+					cur.pairs = append(cur.pairs, weeklyPair{at: sn.at, requests: spanCalls, pct: sn.pct - cur.lastPct, cost: spanCost, unpriced: spanUnpr, tokens: spanTokens})
 					cur.lastPct = sn.pct
-					spanCost, spanUnpr, spanTokens = 0, 0, Tokens{}
+					spanCalls, spanCost, spanUnpr, spanTokens = 0, 0, 0, Tokens{}
 				} else if spanCost == 0 && spanUnpr == 0 && len(cur.pairs) == 0 {
 					cur.pairs = append(cur.pairs, weeklyPair{at: sn.at})
 				}
@@ -512,9 +552,9 @@ func polledWeeklyCycles(db querier, f Filter, table *pricing.Table, measureFrom 
 				}
 				cur = &weeklyCycle{account: gk.authIndex, provider: prov, group: gk.group, groupLabel: label, reset: sn.reset.Int64, lastPct: sn.pct, lastAt: sn.at}
 				if hasZero && zeroAt >= measureFrom && sn.pct > 0 {
-					cur.pairs = append(cur.pairs, weeklyPair{at: sn.at, pct: sn.pct, cost: spanCost, unpriced: spanUnpr, tokens: spanTokens})
+					cur.pairs = append(cur.pairs, weeklyPair{at: sn.at, requests: spanCalls, pct: sn.pct, cost: spanCost, unpriced: spanUnpr, tokens: spanTokens})
 				}
-				spanCost, spanUnpr, spanTokens = 0, 0, Tokens{}
+				spanCalls, spanCost, spanUnpr, spanTokens = 0, 0, 0, Tokens{}
 			}
 			hasZero = false
 			if isEarlyReset {
@@ -703,6 +743,14 @@ const (
 	maxHistoryBuckets = 700
 )
 
+func historyBucket(f Filter) int64 {
+	bucket := int64(minHistoryBucketMillis)
+	if span := f.To.Sub(f.From).Milliseconds(); span/maxHistoryBuckets > bucket {
+		bucket = (span/maxHistoryBuckets/60000 + 1) * 60000
+	}
+	return bucket
+}
+
 // LimitHistory returns each account's weekly limit readings, the last one per
 // bucket, plus the last reading before the range within a cycle's reach. The
 // page pools them with the plan weights it reads live.
@@ -710,10 +758,7 @@ func LimitHistory(db *sql.DB, f Filter) (HistoryResult, error) {
 	if err := rejectPartialAccountFilters(f); err != nil {
 		return HistoryResult{}, err
 	}
-	bucket := int64(minHistoryBucketMillis)
-	if span := f.To.Sub(f.From).Milliseconds(); span/maxHistoryBuckets > bucket {
-		bucket = (span/maxHistoryBuckets/60000 + 1) * 60000
-	}
+	bucket := historyBucket(f)
 	res := HistoryResult{BucketMs: bucket, Accounts: []HistoryAccount{}}
 	err := withReadTx(db, func(q querier) error {
 		where, args := f.where(false)
@@ -823,6 +868,14 @@ func LimitHistory(db *sql.DB, f Filter) (HistoryResult, error) {
 	return res, err
 }
 
+// PlanPoint uses the same cost and call-count rules as the period totals.
+type PlanPoint struct {
+	T              int64   `json:"t"`
+	Requests       int64   `json:"requests"`
+	CostUSD        float64 `json:"cost_usd"`
+	UnpricedTokens int64   `json:"unpriced_tokens"`
+}
+
 // AccountValue summarizes one account's realized usage over the selected range
 // and, when the provider reports weekly quota headers or polled snapshots, its
 // measured quota burn across the whole range.
@@ -834,23 +887,26 @@ type AccountValue struct {
 	Requests   int64  `json:"requests"`
 	Failed     int64  `json:"failed"`
 	Tokens
-	CostUSD                float64 `json:"cost_usd"`
-	UnpricedTokens         int64   `json:"unpriced_tokens"`
-	CacheHitRate           float64 `json:"cache_hit_rate"`
-	TopModel               string  `json:"top_model,omitempty"`
-	TopModelShare          float64 `json:"top_model_share,omitempty"`
-	EarlyResets            int     `json:"early_resets"`
-	AfterEarlyResetUSD     float64 `json:"after_early_reset_usd"`
-	QuotaMeasured          bool    `json:"quota_measured"`
-	WeeklyPct              float64 `json:"weekly_pct"`
-	MeasuredCostUSD        float64 `json:"measured_cost_usd"`
-	MeasuredUnpricedTokens int64   `json:"measured_unpriced_tokens"`
-	MeasuredTokens         Tokens  `json:"measured_tokens"`
-	LowSample              bool    `json:"low_sample,omitempty"`
+	CostUSD                float64     `json:"cost_usd"`
+	UnpricedTokens         int64       `json:"unpriced_tokens"`
+	CacheHitRate           float64     `json:"cache_hit_rate"`
+	TopModel               string      `json:"top_model,omitempty"`
+	TopModelShare          float64     `json:"top_model_share,omitempty"`
+	EarlyResets            int         `json:"early_resets"`
+	AfterEarlyResetUSD     float64     `json:"after_early_reset_usd"`
+	QuotaMeasured          bool        `json:"quota_measured"`
+	WeeklyPct              float64     `json:"weekly_pct"`
+	MeasuredCostUSD        float64     `json:"measured_cost_usd"`
+	MeasuredUnpricedTokens int64       `json:"measured_unpriced_tokens"`
+	MeasuredRequests       int64       `json:"measured_requests"`
+	Series                 []PlanPoint `json:"series"`
+	MeasuredTokens         Tokens      `json:"measured_tokens"`
+	LowSample              bool        `json:"low_sample,omitempty"`
 }
 
 // PlanValueResult answers the plan-value route.
 type PlanValueResult struct {
+	BucketMs   int64           `json:"bucket_ms"`
 	DataSince  int64           `json:"data_since"`
 	Accounts   []AccountValue  `json:"accounts"`
 	RateLimits []PlanRateLimit `json:"rate_limits"`
@@ -868,7 +924,12 @@ func PlanValue(db *sql.DB, f Filter, table *pricing.Table) (PlanValueResult, err
 		if err != nil {
 			return err
 		}
-		rows, err := aggregate(q, f, table, "auth_index", "provider")
+		size := dayMillis
+		if f.To.Sub(f.From) <= 24*time.Hour {
+			size = hourMillis
+		}
+		bucket := f.bucketSQL(size)
+		rows, err := aggregate(q, f, table, "auth_index", "provider", bucket)
 		if err != nil {
 			return err
 		}
@@ -882,6 +943,7 @@ func PlanValue(db *sql.DB, f Filter, table *pricing.Table) (PlanValueResult, err
 			tokens int64
 		}
 		byAcct := map[acctKey]*AccountValue{}
+		series := map[acctKey]map[int64]*PlanPoint{}
 		modelsByAcct := map[acctKey]map[string]*modelMix{}
 		for _, r := range rows {
 			if r.keys[0] == "" {
@@ -897,7 +959,17 @@ func PlanValue(db *sql.DB, f Filter, table *pricing.Table) (PlanValueResult, err
 				av = &AccountValue{AuthIndex: k.authIndex, Provider: r.keys[1], Group: gid, GroupLabel: glabel}
 				byAcct[k] = av
 				modelsByAcct[k] = map[string]*modelMix{}
+				series[k] = map[int64]*PlanPoint{}
 			}
+			at, err := strconv.ParseInt(r.keys[2], 10, 64)
+			if err != nil {
+				return fmt.Errorf("plan time bucket: %w", err)
+			}
+			if series[k][at] == nil {
+				series[k][at] = &PlanPoint{T: at}
+			}
+			series[k][at].CostUSD += r.cost
+			series[k][at].UnpricedTokens += r.quality.UnpricedTokens
 			av.Failed += r.failed
 			av.Tokens.add(r.tokens)
 			av.CostUSD += r.cost
@@ -915,12 +987,12 @@ func PlanValue(db *sql.DB, f Filter, table *pricing.Table) (PlanValueResult, err
 		// Antigravity quota group, deduplicating multi-model split-billing
 		// rows of one call in Go).
 		where, args := f.where(true)
-		reqRows, err := q.Query(`SELECT auth_index, provider,
+		reqRows, err := q.Query(`SELECT auth_index, provider, `+bucket+` AS period_start,
 			CASE WHEN lower(provider) = 'antigravity' THEN (`+modelExpr+`) ELSE '' END AS model_key,
 			CASE WHEN lower(provider) = 'antigravity' THEN (`+callExpr+`) ELSE '' END AS call_key,
 			COUNT(DISTINCT `+callExpr+`)
 			FROM requests WHERE auth_index <> '' AND generate = 1 AND failed = 0 AND `+where+`
-			GROUP BY auth_index, provider, model_key, call_key`, args...)
+			GROUP BY auth_index, provider, period_start, model_key, call_key`, args...)
 		if err != nil {
 			return fmt.Errorf("plan value requests: %w", err)
 		}
@@ -928,8 +1000,8 @@ func PlanValue(db *sql.DB, f Filter, table *pricing.Table) (PlanValueResult, err
 		seenAGCalls := map[acctKey]map[string]struct{}{}
 		for reqRows.Next() {
 			var authIdx, prov, modelKey, callKey string
-			var reqs int64
-			if err := reqRows.Scan(&authIdx, &prov, &modelKey, &callKey, &reqs); err != nil {
+			var reqs, at int64
+			if err := reqRows.Scan(&authIdx, &prov, &at, &modelKey, &callKey, &reqs); err != nil {
 				return fmt.Errorf("plan value requests scan: %w", err)
 			}
 			lp := strings.ToLower(prov)
@@ -943,12 +1015,15 @@ func PlanValue(db *sql.DB, f Filter, table *pricing.Table) (PlanValueResult, err
 					if _, dup := seenAGCalls[k][callKey]; !dup {
 						seenAGCalls[k][callKey] = struct{}{}
 						av.Requests++
+						series[k][at].Requests++
 					}
 				}
 				continue
 			}
-			if av := byAcct[acctKey{authIdx, lp, ""}]; av != nil {
+			k := acctKey{authIdx, lp, ""}
+			if av := byAcct[k]; av != nil {
 				av.Requests += reqs
+				series[k][at].Requests += reqs
 			}
 		}
 		if err := reqRows.Err(); err != nil {
@@ -977,6 +1052,7 @@ func PlanValue(db *sql.DB, f Filter, table *pricing.Table) (PlanValueResult, err
 			for _, pair := range c.pairs {
 				av.QuotaMeasured = true
 				av.WeeklyPct += pair.pct
+				av.MeasuredRequests += pair.requests
 				av.MeasuredCostUSD += pair.cost
 				av.MeasuredUnpricedTokens += pair.unpriced
 				av.MeasuredTokens.add(pair.tokens)
@@ -987,8 +1063,12 @@ func PlanValue(db *sql.DB, f Filter, table *pricing.Table) (PlanValueResult, err
 		if err != nil {
 			return err
 		}
-		res = PlanValueResult{DataSince: since, RateLimits: limits, Accounts: make([]AccountValue, 0, len(byAcct))}
+		res = PlanValueResult{BucketMs: size, DataSince: since, RateLimits: limits, Accounts: make([]AccountValue, 0, len(byAcct))}
 		for k, av := range byAcct {
+			for _, point := range series[k] {
+				av.Series = append(av.Series, *point)
+			}
+			sort.Slice(av.Series, func(i, j int) bool { return av.Series[i].T < av.Series[j].T })
 			if av.WeeklyPct < 0 {
 				av.WeeklyPct = 0
 			}

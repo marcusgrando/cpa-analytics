@@ -84,6 +84,9 @@ func (p *Plugin) routes() map[string]route {
 		"limit-leftover": {"Weekly limit each account left unused when its cycle ended, priced at the cycle's cost per point", func(db *sql.DB, f query.Filter, t *pricing.Table, _ url.Values) (any, error) {
 			return query.LimitLeftover(db, f, t, time.Now())
 		}},
+		"plan-efficiency": {"API value and latency of successful calls by provider, model and reasoning effort", func(db *sql.DB, f query.Filter, t *pricing.Table, _ url.Values) (any, error) {
+			return query.PlanEfficiency(db, f, t)
+		}},
 		"plan-value": {"Per-account realized usage and whole-range weekly quota burn for plan cost-benefit ranking", func(db *sql.DB, f query.Filter, t *pricing.Table, _ url.Values) (any, error) {
 			val, err := query.PlanValue(db, f, t)
 			if err != nil {

@@ -190,6 +190,9 @@ function computeAccountPlanRow(item, opts) {
     periodCost,
     weeklyCost,
     requests: Number(item.requests) || 0,
+    series: item.series || [],
+    measuredRequests: item.measured_requests ?? null,
+    measuredUnpriced: item.measured_unpriced_tokens || 0,
     unpricedTokens: Number(item.unpriced_tokens) || 0,
     cacheHitRate: Number(item.cache_hit_rate) || 0,
     topModel: item.top_model || '',
@@ -253,6 +256,7 @@ function combineAccountGroupRows(items) {
       plan: first.plan,
       isApiKey: first.isApiKey,
       requests: sum('requests'),
+      series: members.flatMap(m => m.series || []),
       failed: sum('failed'),
       uncached_input,
       cache_read,
@@ -369,6 +373,10 @@ function groupPlanRows(accountRows, opts) {
       periodCost,
       weeklyCost: avgWeeklyCost,
       requests,
+      series: members.flatMap(m => m.series),
+      measuredRequests: members.some(m => m.quotaPoints !== null && m.measuredRequests === null)
+        ? null : members.reduce((n, m) => n + (m.measuredRequests || 0), 0),
+      measuredUnpriced: members.reduce((n, m) => n + m.measuredUnpriced, 0),
       unpricedTokens,
       cacheHitRate,
       topModel: busiest.topModel,
@@ -400,10 +408,32 @@ function planTokenValues(row, unit) {
   return row.realized.tokensPerDollar;
 }
 
+// Whole accounts only. Weekly groups share the same subscription fee.
+function planSummary(accounts) {
+  const paid = accounts.filter(r => !r.isApiKey && r.monthlyCost > 0);
+  const monthly = paid.reduce((sum, r) => sum + r.monthlyCost, 0);
+  const fees = paid.reduce((sum, r) => sum + r.periodCost, 0);
+  const calls = paid.reduce((sum, r) => sum + r.requests, 0);
+  const priced = paid.reduce((sum, r) => sum + r.realized.costUSD, 0);
+  const unpriced = paid.reduce((sum, r) => sum + r.unpricedTokens, 0);
+  const apiValue = unpriced && !priced ? null : priced;
+  return {
+    monthly, fees, accounts: paid.length, calls, unpriced, apiValue,
+    fee100: calls && fees ? 100 * fees / calls : null,
+    leverage: fees && apiValue !== null ? apiValue / fees : null,
+  };
+}
+
+function planTokenLines(row, unit, groups) {
+  if (unit === 'realized' || !groups?.length) return [{ name: '', tokens: planTokenValues(row, unit) }];
+  return groups.map(g => ({ name: g.groupLabel || g.group, tokens: planTokenValues(g, unit) }));
+}
+
 // A missing observation stays unranked. A measured zero is a valid score.
 function metricScore(row, sortBy, unit = 'realized') {
   if (row.isApiKey) return null;
   if ((sortBy === 'recordedUSD' || sortBy === 'realized') && row.unpricedTokens > 0 && row.realized.costUSD === 0) return null;
+  if (sortBy === 'cost100') return row.periodCost > 0 && row.requests > 0 ? 100 * row.periodCost / row.requests : null;
   if (sortBy === 'recordedUSD') return row.realized.costUSD / row.accountCount;
   if (sortBy === 'cycleUSD') return row.potential?.fullCycleUSD ?? null;
   if (sortBy === 'realized') return row.realized.leverage;
@@ -424,11 +454,87 @@ function rankPlanRows(rows, sortBy = 'realized', unit = 'realized') {
     if (ba !== bb) return ba - bb;
     if (ba === 0) {
       const diff = metricScore(b, sortBy, unit) - metricScore(a, sortBy, unit);
-      if (diff) return diff;
+      if (diff) return sortBy === 'cost100' ? -diff : diff;
     }
     if (b.realized.costUSD !== a.realized.costUSD) return b.realized.costUSD - a.realized.costUSD;
     return (a.planKey || '').localeCompare(b.planKey || '') || (a.id || '').localeCompare(b.id || '');
   });
+}
+
+// A cycle's final reading can include usage outside CPA. Only matched
+// intervals in the selected period determine estimated call capacity.
+function planCapacity(row, cycles) {
+  const accounts = new Set((row.accounts || [row]).map(m => m.authIndex));
+  const ended = cycles.filter(c => normProvider(c.provider) === row.provider &&
+    accounts.has(c.auth_index) && (c.group || '') === row.group);
+  const used = ended.length ? ended.reduce((s, c) => s + c.used_pct, 0) / ended.length : null;
+  const calls = row.quotaPoints >= MIN_MEASURED_WEEKLY_PCT && row.measuredRequests > 0
+    ? row.measuredRequests * 100 / row.quotaPoints : null;
+  return { calls, used, cycles: ended.length, early: ended.filter(c => c.early).length, ended };
+}
+
+// Sum the observed values before dividing by fees. The first and last
+// buckets pay only for the part inside the recorded period.
+function planTrend(row, range, since, size, metric) {
+  if (![PLAN_DAY_MS, PLAN_DAY_MS / 24].includes(size)) return [];
+  const start = Math.max(range.from, since || 0);
+  const offset = (range.tz || 0) * 60000;
+  const floor = t => Math.floor((t + offset) / size) * size - offset;
+  const step = range.to - range.from > 14 * PLAN_DAY_MS ? 7 * size : size;
+  const first = floor(start);
+  const buckets = new Map();
+  for (let t = first; t < range.to; t += step) {
+    buckets.set(t, { t, end: Math.min(t + step, range.to), cost: 0, calls: 0, unpriced: 0 });
+  }
+  for (const p of row.series) {
+    const b = buckets.get(first + Math.floor((p.t - first) / step) * step);
+    if (!b) continue;
+    b.cost += p.cost_usd;
+    b.calls += p.requests;
+    b.unpriced += p.unpriced_tokens || 0;
+  }
+  return [...buckets.values()].map(b => {
+    const days = (b.end - Math.max(b.t, start)) / PLAN_DAY_MS;
+    const fee = row.monthlyCost * row.accountCount * days / PLAN_MONTH_DAYS;
+    let value = null;
+    if (metric === 'cost100') {
+      if (fee > 0 && b.calls) value = 100 * fee / b.calls;
+    } else if (!b.unpriced || b.cost > 0) {
+      if (metric === 'realized') value = fee > 0 ? b.cost / fee : null;
+      else value = b.cost / row.accountCount;
+    }
+    return { ...b, value };
+  });
+}
+
+function planEfforts(rows, percentile) {
+  return rows.map(r => ({
+    ...r,
+    price: r.requests > 0 && !r.unpriced_tokens ? 100 * r.cost_usd / r.requests : null,
+    latency: percentile === 'p90' ? r.p90_ms : r.median_ms,
+  }));
+}
+
+// Unknown and adaptive efforts have no position on a fixed effort scale.
+function planEffortPairs(rows) {
+  const levels = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+  const models = new Map();
+  for (const r of rows) {
+    if (r.price === null || !levels.includes(r.effort)) continue;
+    const key = JSON.stringify([r.provider, r.model]);
+    if (!models.has(key)) models.set(key, []);
+    models.get(key).push(r);
+  }
+  const pairs = [];
+  for (const efforts of models.values()) {
+    efforts.sort((a, b) => levels.indexOf(a.effort) - levels.indexOf(b.effort));
+    for (let i = 1; i < efforts.length; i++) {
+      const from = efforts[i - 1], to = efforts[i];
+      pairs.push({ from, to, priceChange: from.price > 0 ? to.price / from.price - 1 : null,
+        latencyChange: to.latency - from.latency });
+    }
+  }
+  return pairs;
 }
 
 // A following call is counted under its 429 source even when both accounts
@@ -473,6 +579,6 @@ if (typeof module !== 'undefined') {
   module.exports = {
     PLAN_MONTH_DAYS, PLAN_WEEK_DAYS, DEFAULT_PLAN_COSTS,
     normProvider, planKey, resolvePlanCost, effectiveRangeDays,
-    computeAccountPlanRow, combineAccountGroupRows, groupPlanRows, rankPlanRows, metricScore, planTokenValues, planCostsYAML, groupPlanRateLimits,
+    computeAccountPlanRow, combineAccountGroupRows, groupPlanRows, rankPlanRows, metricScore, planTokenValues, planCostsYAML, groupPlanRateLimits, planCapacity, planTrend, planEfforts, planEffortPairs, planTokenLines, planSummary,
   };
 }

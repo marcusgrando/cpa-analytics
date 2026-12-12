@@ -221,12 +221,13 @@ func markers(db *sql.DB, f Filter, mk markerSpec, size int64) ([]Marker, error) 
 
 // inbound is one request (one upstream call) within one group.
 type inbound struct {
-	key       string
-	at        int64
-	tokens    Tokens
-	costUSD   float64
-	latencyMs int64
-	ttftMs    int64
+	key            string
+	at             int64
+	tokens         Tokens
+	costUSD        float64
+	unpricedTokens int64
+	latencyMs      int64
+	ttftMs         int64
 }
 
 // perRequestPriced sums successful generating rows per upstream call and group,
@@ -250,9 +251,9 @@ func perRequestPriced(db *sql.DB, f Filter, table *pricing.Table, keyExpr string
 	var order []callKey
 	for rows.Next() {
 		var (
-			call, key, model, tier   string
-			band, at, latency, ttft  int64
-			tok                      Tokens
+			call, key, model, tier  string
+			band, at, latency, ttft int64
+			tok                     Tokens
 		)
 		targets := append([]any{&call, &key, &model, &tier, &band, &at, &latency, &ttft}, tok.scanTargets()...)
 		if err := rows.Scan(targets...); err != nil {
@@ -276,7 +277,8 @@ func perRequestPriced(db *sql.DB, f Filter, table *pricing.Table, keyExpr string
 			}
 		}
 		in.tokens.add(tok)
-		cost, _ := p.price(model, tier, band, tok)
+		cost, quality := p.price(model, tier, band, tok)
+		in.unpricedTokens += quality.UnpricedTokens
 		in.costUSD += cost
 	}
 	if err := rows.Err(); err != nil {

@@ -609,12 +609,12 @@ func TestAntigravityStaleReplicaResetFlipDoesNotInflateBurnOrHistory(t *testing.
 		t.Fatal(err)
 	}
 	rows := []store.Row{
-		{RequestID: "r1", TraceID: "r1", RequestedAt: t0.Add(30 * time.Minute).UnixMilli(), Provider: "antigravity", Model: "gemini-4-neon", AuthIndex: "ag1", Generate: true, UncachedInput: 10_000_000}, // $30
-		{RequestID: "r2", TraceID: "r2", RequestedAt: t0.Add(64 * time.Minute).UnixMilli(), Provider: "antigravity", Model: "gemini-4-neon", AuthIndex: "ag1", Generate: true, UncachedInput: 1_000_000},  // $3 (between transient 0% and 4.5175)
+		{RequestID: "r1", TraceID: "r1", RequestedAt: t0.Add(30 * time.Minute).UnixMilli(), Provider: "antigravity", Model: "gemini-4-neon", AuthIndex: "ag1", Generate: true, UncachedInput: 10_000_000},               // $30
+		{RequestID: "r2", TraceID: "r2", RequestedAt: t0.Add(64 * time.Minute).UnixMilli(), Provider: "antigravity", Model: "gemini-4-neon", AuthIndex: "ag1", Generate: true, UncachedInput: 1_000_000},                // $3 (between transient 0% and 4.5175)
 		{RequestID: "r3", TraceID: "r3", RequestedAt: t0.Add(68*time.Minute + 30*time.Second).UnixMilli(), Provider: "antigravity", Model: "gemini-4-neon", AuthIndex: "ag1", Generate: true, UncachedInput: 1_000_000}, // $3 (0 -> 0.2421)
-		{RequestID: "r4", TraceID: "r4", RequestedAt: t0.Add(72 * time.Minute).UnixMilli(), Provider: "antigravity", Model: "gemini-4-neon", AuthIndex: "ag1", Generate: true, UncachedInput: 2_000_000},  // $6 (during stale flip, must carry into cycle B)
-		{RequestID: "r5", TraceID: "r5", RequestedAt: t0.Add(80 * time.Minute).UnixMilli(), Provider: "antigravity", Model: "gemini-4-neon", AuthIndex: "ag1", Generate: true, UncachedInput: 2_000_000},  // $6
-		{RequestID: "r6", TraceID: "r6", RequestedAt: day3.Add(1 * time.Hour).UnixMilli(), Provider: "antigravity", Model: "gemini-4-neon", AuthIndex: "ag1", Generate: true, UncachedInput: 1_000_000},   // $3 on day3
+		{RequestID: "r4", TraceID: "r4", RequestedAt: t0.Add(72 * time.Minute).UnixMilli(), Provider: "antigravity", Model: "gemini-4-neon", AuthIndex: "ag1", Generate: true, UncachedInput: 2_000_000},                // $6 (during stale flip, must carry into cycle B)
+		{RequestID: "r5", TraceID: "r5", RequestedAt: t0.Add(80 * time.Minute).UnixMilli(), Provider: "antigravity", Model: "gemini-4-neon", AuthIndex: "ag1", Generate: true, UncachedInput: 2_000_000},                // $6
+		{RequestID: "r6", TraceID: "r6", RequestedAt: day3.Add(1 * time.Hour).UnixMilli(), Provider: "antigravity", Model: "gemini-4-neon", AuthIndex: "ag1", Generate: true, UncachedInput: 1_000_000},                 // $3 on day3
 	}
 	if err := s.InsertBatch(rows); err != nil {
 		t.Fatal(err)
@@ -634,6 +634,9 @@ func TestAntigravityStaleReplicaResetFlipDoesNotInflateBurnOrHistory(t *testing.
 		t.Fatalf("PlanValue accounts = %+v", pv.Accounts)
 	}
 	a := pv.Accounts[0]
+	if a.MeasuredRequests != 5 || a.Requests != 6 {
+		t.Fatalf("polled request sample: %+v", a)
+	}
 	if a.EarlyResets != 1 || !near(a.WeeklyPct, wantPct) || !near(a.MeasuredCostUSD, 48.0) {
 		t.Fatalf("PlanValue = %+v, want early_resets=1 weekly_pct=%.4f measured_cost=$48.00", a, wantPct)
 	}

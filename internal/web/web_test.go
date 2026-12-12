@@ -617,3 +617,33 @@ func TestIndexOffersPlansCostBenefitView(t *testing.T) {
 		}
 	}
 }
+
+func TestPlansKeepsComparisonAndQuotaDiagnostics(t *testing.T) {
+	page := string(Index())
+	for _, feature := range []string{
+		`data-plans-view="value"`, `data-plans-view="quota"`, `data-plans-view="efficiency"`,
+		`id="plans-period"`, `id="plans-sort"`, `id="plans-unit"`, `data-plans-group="account"`, `data-plans-group="plan"`,
+		`id="plans-429"`, `id="plans-table"`, `id="plans-config"`, `id="plans-yaml"`, `id="plans-chart"`,
+		`Top model on busiest account`, `Cache read`, `Cache write`, `following_account`, `saveSessionPlanCost(`,
+	} {
+		if !strings.Contains(page, feature) {
+			t.Errorf("Plans lacks %s", feature)
+		}
+	}
+	for _, id := range []string{"plans-sort", "plans-unit"} {
+		_, after, ok := strings.Cut(page, `<select id="`+id+`">`)
+		if !ok {
+			t.Fatalf("missing %s", id)
+		}
+		body, _, _ := strings.Cut(after, "</select>")
+		keys := []string{"realized", "potential", "pct"}
+		if id == "plans-sort" {
+			keys = []string{"recordedUSD", "realized", "cost100", "cycleUSD", "potential", "input", "output", "cacheRead", "cacheWrite"}
+		}
+		for _, k := range keys {
+			if !strings.Contains(body, `value="`+k+`"`) {
+				t.Errorf("%s missing %s", id, k)
+			}
+		}
+	}
+}

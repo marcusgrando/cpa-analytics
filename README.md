@@ -105,7 +105,13 @@ The breakdown table groups by **Provider**, **Model**, **Client**, **User-Agent*
 
 A request is one successful upstream call: one per HTTP request, and one per turn on a Responses WebSocket connection. Failed attempts count in totals and cost but not in the per-request medians.
 
-**Plans** opens with recorded API value per account in the selected period. For a plan with several accounts, the chart shows the average, including idle accounts. Choose recorded value per subscription dollar to compare value for money. A return of 10× means the recorded tokens would cost $10 at API rates for each $1 of prorated subscription cost. On realized views, all Antigravity traffic for an account is combined into one whole-subscription row so returns compare fairly against Claude and Codex. On weekly-quota views, Antigravity splits into its two quota groups (`Gemini` and `Claude and GPT`), marked as a shared plan, each projected to 100 weekly quota points.
+**Plans** compares subscriptions over 24 hours, 7 days, 30 days or 90 days. All three views keep the plan and account rankings, token breakdown, monthly price editor and HTTP 429 chart. The summary includes paid accounts only. The dashboard prorates each monthly fee over the recorded part of the period, using an average month of 365.25 / 12 days.
+
+- **Value** opens with recorded API value per account, including idle accounts in the average. Select a bar to see the trend and cache hit rate. **API / $1** shows what the same usage would cost at API rates for each dollar in subscription fees. **Fee / 100 calls** divides prorated fees by successful upstream calls and multiplies by 100. A task can take several calls. Each Antigravity account pays one fee across both quota groups.
+- **Weekly quota** estimates calls or API value at 100 weekly quota points from usage between readings in the same cycle. The estimate per completed cycle scales that figure by the average final quota reading. Outside usage and short limits can affect both figures. Select a row to see readings, early resets and intervals with short-window 429s. Antigravity shows `Gemini` and `Claude and GPT` separately under the shared subscription.
+- **Model efficiency** plots API cost per 100 successful calls against median or p90 latency across accounts. Select a point or model to compare reasoning efforts. Groups with unpriced tokens stay in the table and out of the plot. The workload can differ between groups.
+
+Weekly history, completed cycles and model comparisons load when you open the corresponding view. If a query fails, the other results remain available.
 
 The recorded chart identifies early weekly resets and the API value served between the first reading after an early reset and the previous deadline. The HTTP 429 chart counts upstream calls by the quota readings on each failure (using response headers for Claude and Codex, and the nearest polled snapshot for Antigravity). It shows where the first matching successful call started on another account within five seconds of the failure ending. Both calls must be in the selected period and share the provider, trace, session, client key and requested model. These observations describe traffic through CPA. They do not establish how long an account was unavailable.
 
@@ -138,6 +144,7 @@ All routes are `GET`, need the management key (`Authorization: Bearer <key>`), a
 | `/v0/management/cpa-analytics/limit-leftover` | same as `limit-burn` |
 | `/v0/management/cpa-analytics/limit-history` | same as `limit-burn` |
 | `/v0/management/cpa-analytics/plan-value` | same as `limit-burn` |
+| `/v0/management/cpa-analytics/plan-efficiency` | shared filters, groups successful calls by provider, reported model and reasoning effort |
 | `/v0/management/cpa-analytics/affinity` | |
 | `/v0/management/cpa-analytics/requests` | `sort=recent\|cost\|latency\|tokens`, `outcome=all\|failed\|ok`, `offset`, `limit` (1 to 200, default 50) |
 | `/v0/management/cpa-analytics/latency` | |

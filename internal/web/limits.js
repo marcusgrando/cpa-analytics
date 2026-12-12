@@ -720,6 +720,6 @@ if (typeof module !== 'undefined') {
     claudeWeight, claudePlan, codexWeight, codexPlan, parseClaudeUsage, parseCodexUsage,
     parseAntigravityPlan, parseAntigravityUsage, parseAntigravityQuotaSummary, parseGeminiPlan, parseGeminiQuota, parseDevinSignals, parseKimiUsage, summarizeCredentialStatus,
     accountWindows, poolWindow, pools, accountProblem, mapLimit, fmtDuration, parseClaudeSpend,
-    readingAt, poolHistory, burnRate, projectPool, withLiveReading, weeklyTrend, historyWindow,
+    validHistory, readingAt, poolHistory, burnRate, projectPool, withLiveReading, weeklyTrend, historyWindow,
   };
 }

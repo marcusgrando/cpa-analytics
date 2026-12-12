@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   PLAN_MONTH_DAYS, PLAN_WEEK_DAYS,
-  resolvePlanCost, effectiveRangeDays, computeAccountPlanRow, combineAccountGroupRows, groupPlanRows, rankPlanRows, metricScore, planTokenValues, planCostsYAML, groupPlanRateLimits,
+  resolvePlanCost, effectiveRangeDays, computeAccountPlanRow, combineAccountGroupRows, groupPlanRows, rankPlanRows, metricScore, planTokenValues, planCostsYAML, groupPlanRateLimits, planCapacity, planTrend, planEfforts, planEffortPairs, planTokenLines, planSummary,
 } from './plans.js';
 
 describe('plan cost resolution', () => {
@@ -341,4 +341,98 @@ describe('cost-benefit and ranking', () => {
     );
     expect(planCostsYAML({})).toBe('');
   });
+});
+
+test('fee per 100 calls includes idle seats and ranks lower costs first', () => {
+  const opts = { effectiveDays: PLAN_MONTH_DAYS };
+  const row = (id, requests, plan='Plus') => computeAccountPlanRow({ authIndex:id, provider:'codex', plan, requests, cost_usd:12 }, opts);
+  const active = row('a', 400), idle = row('b', 0), other = row('c', 1000, 'Pro');
+  const [group] = groupPlanRows([active, idle], opts);
+  expect(metricScore(group,'cost100')).toBe(10);
+  expect(rankPlanRows([idle,other,active], 'cost100')).toEqual([active,other,idle]);
+  for (const r of [idle,row('d',100,'Free'),row('e',100,'Unknown')]) expect(metricScore(r,'cost100')).toBeNull();
+});
+
+test('quota capacity pools only calls between valid readings and keeps idle cycles separate', () => {
+  const opts = { effectiveDays: 7 };
+  const rows = [10,30].map((weekly_pct,i) => computeAccountPlanRow({
+    provider:'codex',plan:'Pro',authIndex:String(i),requests:800,weekly_pct,
+    measured_requests:i?60:30, measured_cost_usd:0, measured_unpriced_tokens:50,
+  },opts));
+  const [group]=groupPlanRows(rows,opts);
+  expect(planCapacity(group, [
+    {provider:'codex',auth_index:'0',used_pct:100}, {provider:'codex',auth_index:'1',used_pct:50,early:true},
+    {provider:'claude',auth_index:'1',used_pct:0}
+  ])).toMatchObject({calls:225, used:75, cycles:2, early:1});
+  expect(planCapacity(rows[0],[])).toMatchObject({calls:300,used:null,cycles:0});
+  expect(planCapacity(computeAccountPlanRow({weekly_pct:0.9,measured_requests:5},opts),[]).calls).toBeNull();
+  expect(planCapacity(computeAccountPlanRow({weekly_pct:7,requests:400},opts),[]).calls).toBeNull();
+});
+
+test('value trends prorate partial buckets, preserve gaps and merge shared-plan groups', () => {
+  const day=86400000, opts={effectiveDays:2.5};
+  const account={ authIndex:'a',provider:'antigravity',plan:'Pro' };
+  const items=['gemini','claude-and-gpt'].map(group=>({...account,group, series:[
+    {t:day,cost_usd:10,requests:10},{t:3*day,cost_usd:0,requests:5,unpriced_tokens:10},
+  ]}));
+  const r=computeAccountPlanRow(combineAccountGroupRows(items)[0],opts);
+  const range={from:0,to:4*day};
+  const value=planTrend(r,range,1.5*day,day,'realized');
+  expect(value.map(p=>p.t)).toEqual([day,2*day,3*day]);
+  expect(value[0].value).toBeCloseTo(2*PLAN_MONTH_DAYS);
+  expect(value[1].value).toBe(0);
+  expect(value[2].value).toBeNull();
+  const costs=planTrend(r,range,1.5*day,day,'cost100');
+  expect(costs[0].value).toBeCloseTo(50/PLAN_MONTH_DAYS);
+  expect(costs[1].value).toBeNull();
+});
+
+test('model comparison keeps incomplete prices out of the scatter and retains every effort in the table', () => {
+  const rows = [
+    {provider:'codex',model:'foo',effort:'high',requests:20,cost_usd:6,median_ms:150,p90_ms:400},
+    {provider:'codex',model:'foo',effort:'unset',requests:2,cost_usd:2,unpriced_tokens:1,median_ms:120,p90_ms:600},
+    {provider:'claude',model:'foo',effort:'high',requests:10,cost_usd:1,median_ms:100,p90_ms:800},
+  ];
+  const values = planEfforts(rows,'p90');
+  expect(values).toHaveLength(3);
+  expect(values.find(r=>r.effort==='unset').price).toBeNull();
+  expect(values.find(r=>r.requests===20)).toMatchObject({price:30,latency:400});
+  expect(planEfforts(rows,'median').find(r=>r.provider==='claude')).toMatchObject({price:10,latency:100});
+});
+
+test('the table keeps separate quota token rates even when ranking whole subscriptions', () => {
+  const opts = { effectiveDays: PLAN_MONTH_DAYS };
+  const accounts = ['Gemini', 'Claude and GPT'].map((group, i) => ({
+    authIndex: 'a', provider: 'antigravity', plan: 'Ultra', group, group_label: group, weekly_pct: 5,
+    uncached_input: 1000, measured_tokens: { uncached_input: (i + 1) * 100 },
+  }));
+  const parent = computeAccountPlanRow(combineAccountGroupRows(accounts)[0], opts);
+  const groups = accounts.map(a => computeAccountPlanRow(a, opts));
+  const pct = planTokenLines(parent, 'pct', groups);
+  expect(pct.map(l => [l.name, l.tokens.input])).toEqual([['Gemini', 20], ['Claude and GPT', 40]]);
+  expect(planTokenLines(parent, 'potential', groups)[0].tokens.input).toBeCloseTo(2000 / parent.weeklyCost);
+  expect(planTokenLines(parent, 'realized', groups).map(l => l.tokens.input)).toEqual([10]);
+  expect(planTokenLines(parent, 'pct')[0].tokens).toBeNull();
+});
+
+test('effort comparisons stay within each provider and model and skip unpriced or unordered observations', () => {
+  const high = { provider: 'codex', model: 'a', effort: 'high', price: 10, latency: 2000 };
+  const xhigh = { ...high, effort: 'xhigh', price: 15, latency: 1500 };
+  const pairs = planEffortPairs([xhigh, { ...xhigh, model: 'b' }, { ...high, provider: 'other' },
+    { ...high, effort: 'unset' }, high, { ...high, effort: 'low', price: null }]);
+  expect(pairs).toEqual([{ from: high, to: xhigh, priceChange: .5, latencyChange: -500 }]);
+  expect(planEffortPairs([{ ...high, price: 0 }, xhigh])[0].priceChange).toBeNull();
+});
+
+test('paid plans retain the call fee when all tokens lack prices and mark partial totals', () => {
+  const opts = { effectiveDays: PLAN_MONTH_DAYS };
+  const paid = computeAccountPlanRow({ authIndex: '1', provider: 'codex', plan: 'Plus', requests: 200, unpriced_tokens: 500 }, opts);
+  const idle = computeAccountPlanRow({ authIndex: '2', provider: 'codex', plan: 'Plus' }, opts);
+  const api = computeAccountPlanRow({ authIndex: '3', isApiKey: true, requests: 500, cost_usd: 50 }, opts);
+  expect(planSummary([paid, idle, api])).toEqual({
+    monthly: 40, fees: 40, accounts: 2, calls: 200, fee100: 20, apiValue: null, leverage: null, unpriced: 500,
+  });
+  expect(planSummary([idle]).leverage).toBe(0);
+  const priced = computeAccountPlanRow({ authIndex: '4', provider: 'codex', plan: 'Plus', cost_usd: 100 }, opts);
+  expect(planSummary([paid, priced])).toMatchObject({ apiValue: 100, leverage: 2.5, unpriced: 500 });
 });

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { driftSeries, driftMeasurement } from './drift.js';
-import { mapLimit } from './limits.js';
+import { mapLimit, validHistory } from './limits.js';
 import { previousPeriod, recordedThrough } from './compare.js';
 
 const page = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
@@ -37,7 +37,7 @@ function dashboard() {
       body: { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) } },
       getElementById: node, querySelectorAll: () => [],
     },
-    clearTimeout() {}, scheduleAutoRefresh() {}, pressed() {}, mapLimit, reqRefreshSeconds: () => 3,
+    clearTimeout() {}, scheduleAutoRefresh() {}, pressed() {}, mapLimit, validHistory, reqRefreshSeconds: () => 3,
     rangeParams: () => ({ from: 100, to: 200, tz: -300 }),
     previousPeriod: () => ({ from: 0, to: 100 }), recordedThrough: () => true,
     el: (tag, attrs) => ({ tag, ...attrs }),
@@ -1073,4 +1073,119 @@ test('daily peak follows the chosen unit, including an empty range after a popul
   ctx.renderDaily();
   expect(node('daily-sub').textContent).not.toContain('Day 2');
   expect(node('daily-table').children).toEqual([]);
+});
+
+test('Plan analysis loads on demand, reuses a period and keeps history when cycle loading fails', async () => {
+  const { ctx, calls, renders } = dashboard();
+  ctx.state.view = 'plans';
+  ctx.plansData = { range: { from: 0, to: 100 }, extra: {} };
+  ctx.renderPlanPanel = () => renders.push('extra');
+  const api = ctx.api;
+  ctx.api = async (route, range) => {
+    await api(route, range);
+    if (route === 'limit-leftover') throw new Error('storage unavailable');
+    return route === 'limit-history' ? { accounts: [] } : { rows: [] };
+  };
+  vm.runInContext(page.slice(page.indexOf('async function loadPlanPanel('), page.indexOf('const fmtMult =')), ctx);
+  ctx.state.plansView = 'value';
+  await ctx.loadPlanPanel();
+  expect(calls).toHaveLength(0);
+  ctx.state.plansView = 'quota';
+  await ctx.loadPlanPanel();
+  expect(ctx.plansData.extra['limit-history'].data).toEqual({accounts:[]});
+  expect(ctx.plansData.extra['limit-leftover'].error).toContain('storage unavailable');
+  ctx.state.plansView = 'efficiency';
+  await Promise.all([ctx.loadPlanPanel(), ctx.loadPlanPanel()]);
+  expect(calls.map(c => c.route)).toEqual(['limit-leftover','limit-history','plan-efficiency']);
+  expect(calls.every(c => c.params === ctx.plansData.range)).toBe(true);
+  const stale = ctx.plansData;
+  ctx.plansData = {range:{from:100,to:200},extra:{}};
+  const gate = deferred();
+  ctx.api = () => gate.promise;
+  const work = ctx.loadPlanPanel();
+  ctx.plansData = stale;
+  renders.length = 0;
+  gate.resolve({rows:['stale']});
+  await work;
+  expect(renders).toEqual([]);
+});
+
+test('an invalid analysis result leaves the other plan panels available', async () => {
+  const { ctx, renders } = dashboard();
+  ctx.state.view = 'plans';
+  ctx.state.plansView = 'efficiency';
+  ctx.plansData = { range: { from: 0, to: 100 }, extra: {} };
+  ctx.api = async () => ({ rows: [null] });
+  ctx.renderPlanPanel = () => renders.push('efficiency');
+  vm.runInContext(page.slice(page.indexOf('async function loadPlanPanel('), page.indexOf('const fmtMult =')), ctx);
+  await ctx.loadPlanPanel();
+  expect(ctx.plansData.extra['plan-efficiency'].error).toContain('Invalid');
+  expect(ctx.plansData.extra['plan-efficiency'].data).toBeUndefined();
+  expect(renders).toEqual(['efficiency']);
+});
+
+test('weekly quota labels identify distinct days and the unobserved tail has its own line', () => {
+  const day = 86400000;
+  const elements = [];
+  const ctx = vm.createContext({
+    DAY: day, HOUR: day / 24, plansData: {range: {from: day / 2, to: day * 7.5}},
+    fmtDay: t => 'D' + Math.floor(t / day), fmtHour: t => 'H' + Math.floor(t / 3600000),
+    colorFor: () => 'blue', tzMs: () => 0,
+    svgEl(tag, attrs) {
+      const node = { tag, attrs, append() {}, addEventListener() {}, setAttribute() {},
+        getComputedTextLength: () => 36, remove() { elements.splice(elements.indexOf(node), 1); } };
+      elements.push(node);
+      return node;
+    },
+  });
+  vm.runInContext(page.slice(page.indexOf('function labelSpacer('), page.indexOf('function hitColumns(')) +
+    page.slice(page.indexOf('function drawPlanHistory('), page.indexOf('function renderPlanEfficiency(')), ctx);
+  ctx.drawPlanHistory({ clientWidth: 1080, replaceChildren() {} },
+    [{ t: day, weekly_pct: 25 }, { t: 2 * day, weekly_pct: 30 }], [], [], 'claude');
+  const days = elements.filter(e => e.tag === 'text' && e.attrs.text.startsWith('D')).map(e => e.attrs.text);
+  expect(days.length).toBeGreaterThanOrEqual(6);
+  expect(new Set(days).size).toBe(days.length);
+  expect(elements.some(e => e.attrs['stroke-dasharray'] && (e.tag === 'path' || e.tag === 'line'))).toBe(true);
+});
+
+test('a reported zero spend limit shows both amounts without claiming a quota block', () => {
+  const ctx = vm.createContext({
+    el: (tag, attrs, ...content) => content.join(''), emailNode: name => name, accountName: () => 'Account',
+  });
+  vm.runInContext(page.slice(page.indexOf('function fmtMoney('), page.indexOf('function joinNodes(')), ctx);
+  const format = limit => ctx.fmtSpendNode({ spend: { used: 500.06, limit, currency: 'USD' } });
+  expect(format(0)).toContain('500.06');
+  expect(format(0)).toContain('0.00');
+  expect(format(0)).not.toContain('limit reached');
+  expect(format(500)).toContain('limit reached');
+  expect(format(null)).not.toContain('limit reached');
+});
+
+test('requests in the same minute show distinct seconds and rare failures stay visible', () => {
+  const ctx = vm.createContext({});
+  const format = page.slice(page.indexOf('const intFmt ='), page.indexOf('function ago('));
+  const { fmtCallTime, fmtPct } = vm.runInContext(format + '\n({ fmtCallTime, fmtPct })', ctx);
+  expect(fmtCallTime(5000)).not.toBe(fmtCallTime(6000));
+  expect(fmtPct(5 / 12348)).toBe('<0.1%');
+  expect(fmtPct(0)).toBe('0%');
+  expect(fmtPct(1)).toBe('100%');
+});
+
+test('breakdown distinguishes failed records from successful calls when every attempt failed', () => {
+  const container = { replaceChildren(t) { this.table = t; } };
+  const ctx = vm.createContext({
+    document: { getElementById: () => container }, table: (headers, rows) => ({ headers, rows }),
+    state: { by: 'model' }, colorFor: () => 'blue', el: () => ({}),
+    data: { breakdown: { by: 'model', rows: [{
+      key: 'model', provider: 'test', requests: 0, records: 292, failed: 292, cost_usd: 0, cost_share: 0, cache_hit_rate: 0,
+    }] } },
+  });
+  vm.runInContext(page.slice(page.indexOf('const intFmt ='), page.indexOf('function ago(')) +
+    page.slice(page.indexOf('function renderBreakdown()'), page.indexOf('function renderAccountWarning()')), ctx);
+  ctx.renderBreakdown();
+  const { headers, rows } = container.table;
+  expect(headers.slice(1, 3)).toEqual(['Successful calls', 'Failed records']);
+  expect(rows[0].slice(1, 3)).toEqual(['0', '292 (100%)']);
+  expect(headers).toContain('Cost share');
+  for (const name of ['Median in', 'Median out']) expect(rows[0][headers.indexOf(name)]).toBe('–');
 });

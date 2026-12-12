@@ -17,6 +17,8 @@ type PlanRateLimit struct {
 	Window           string `json:"window"`
 	FollowingAccount string `json:"following_account,omitempty"`
 	Calls            int64  `json:"calls"`
+	// First short-window 429 in each history bucket. Calls keeps the exact count.
+	ShortHits []int64 `json:"short_hits,omitempty"`
 }
 
 const (
@@ -153,6 +155,8 @@ func planRateLimits(db querier, f Filter) ([]PlanRateLimit, error) {
 		provider, authIndex, group, window, following string
 	}
 	counts := map[rlKey]int64{}
+	shortHits := map[rlKey]map[int64]int64{}
+	bucket := historyBucket(f)
 	for rows.Next() {
 		var (
 			prov, authIdx, model, following string
@@ -175,15 +179,29 @@ func planRateLimits(db querier, f Filter) ([]PlanRateLimit, error) {
 		}
 		k := rlKey{prov, authIdx, group, classifyRateLimitWindow(sessionPct, weeklyPct), following}
 		counts[k]++
+		if k.window == "session" || k.window == "both" {
+			if shortHits[k] == nil {
+				shortHits[k] = map[int64]int64{}
+			}
+			t := f.bucketStart(at, bucket)
+			if prev, ok := shortHits[k][t]; !ok || at < prev {
+				shortHits[k][t] = at
+			}
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("plan rate limits rows: %w", err)
 	}
 	result := make([]PlanRateLimit, 0, len(counts))
 	for k, n := range counts {
+		var hits []int64
+		for _, at := range shortHits[k] {
+			hits = append(hits, at)
+		}
+		sort.Slice(hits, func(i, j int) bool { return hits[i] < hits[j] })
 		result = append(result, PlanRateLimit{
 			Provider: k.provider, AuthIndex: k.authIndex, Group: k.group,
-			Window: k.window, FollowingAccount: k.following, Calls: n,
+			Window: k.window, FollowingAccount: k.following, Calls: n, ShortHits: hits,
 		})
 	}
 	sort.Slice(result, func(i, j int) bool {

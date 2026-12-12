@@ -79,7 +79,7 @@ func TestManagementRegisterListsRoutes(t *testing.T) {
 		}
 		got[r.Path] = true
 	}
-	for _, name := range []string{"summary", "timeseries", "drift", "breakdown", "errors", "health", "pricing", "limit-burn", "limit-history", "limit-leftover", "plan-value", "affinity", "options", "requests", "latency"} {
+	for _, name := range []string{"summary", "timeseries", "drift", "breakdown", "errors", "health", "pricing", "limit-burn", "limit-history", "limit-leftover", "plan-value", "plan-efficiency", "affinity", "options", "requests", "latency"} {
 		if !got[apiBase+name] {
 			t.Errorf("missing route %s in %+v", name, reg.Routes)
 		}
@@ -135,10 +135,11 @@ func TestPlanValueReportsQuotaHeadersOn429Calls(t *testing.T) {
 	resp := manage(t, p, "GET", "plan-value", url.Values{"from": {strconv.FormatInt(base.UnixMilli(), 10)}, "to": {strconv.FormatInt(outside.RequestedAt, 10)}})
 	var report struct {
 		RateLimits []struct {
-			Window           string `json:"window"`
-			AuthIndex        string `json:"auth_index"`
-			FollowingAccount string `json:"following_account"`
-			Calls            int    `json:"calls"`
+			Window           string  `json:"window"`
+			AuthIndex        string  `json:"auth_index"`
+			FollowingAccount string  `json:"following_account"`
+			Calls            int     `json:"calls"`
+			ShortHits        []int64 `json:"short_hits"`
 		} `json:"rate_limits"`
 	}
 	if err := json.Unmarshal(resp.Body, &report); err != nil || resp.StatusCode != 200 {
@@ -150,6 +151,13 @@ func TestPlanValueReportsQuotaHeadersOn429Calls(t *testing.T) {
 			t.Fatalf("unexpected source: %+v", r)
 		}
 		counts[r.Window] += r.Calls
+		if r.Window == "session" || r.Window == "both" {
+			if len(r.ShortHits) != 1 || r.ShortHits[0] < base.UnixMilli() || r.ShortHits[0] >= outside.RequestedAt {
+				t.Errorf("short-window marker: %+v", r)
+			}
+		} else if len(r.ShortHits) > 0 {
+			t.Errorf("unexpected marker: %+v", r)
+		}
 		if r.FollowingAccount != "" {
 			if r.FollowingAccount != "other" {
 				t.Fatalf("unexpected destination: %+v", r)
@@ -247,7 +255,7 @@ func TestManagementSummaryReturnsJSON(t *testing.T) {
 func TestManagementRoutesAnswer(t *testing.T) {
 	p, _ := startPlugin(t)
 	insertRows(t, p, usageRow("a", time.Now().Add(-time.Hour)))
-	for _, route := range []string{"timeseries", "drift", "breakdown", "errors", "health", "pricing", "limit-burn", "limit-history", "limit-leftover", "plan-value", "affinity", "requests", "latency"} {
+	for _, route := range []string{"timeseries", "drift", "breakdown", "errors", "health", "pricing", "limit-burn", "limit-history", "limit-leftover", "plan-value", "plan-efficiency", "affinity", "requests", "latency"} {
 		resp := manage(t, p, "GET", route, nil)
 		if resp.StatusCode != 200 || !json.Valid(resp.Body) {
 			t.Errorf("%s: status %d body %s", route, resp.StatusCode, resp.Body)
@@ -447,6 +455,94 @@ func TestCloseWaitsForRetentionJob(t *testing.T) {
 		p.Close()
 		if err := os.RemoveAll(dir); err != nil {
 			t.Fatalf("iteration %d: database files changed after Close: %v", i, err)
+		}
+	}
+}
+
+func TestPlanReadingsCountSuccessfulCallsInsideMeasuredSpans(t *testing.T) {
+	p, _ := startPluginWith(t, "price_overrides:\n  plan-test:\n    input: 1\n    output: 2\n")
+	start := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
+	reset := start.Add(7 * 24 * time.Hour)
+	makeRow := func(id string, hour int, pct float64) store.Row {
+		r := usageRow(id, start.Add(time.Duration(hour)*time.Hour))
+		r.TraceID, r.Model, r.AuthIndex = "websocket", "plan-test", "a"
+		r.UncachedInput, r.OutputNonReasoning = 1_000_000, 0
+		if pct >= 0 {
+			r.LimitWeeklyPct = sql.NullFloat64{Float64: pct, Valid: true}
+			r.LimitWeeklyReset = sql.NullInt64{Int64: reset.UnixMilli(), Valid: true}
+		}
+		return r
+	}
+	failed := makeRow("failure", 4, 14)
+	failed.Failed, failed.StatusCode, failed.LimitSessionPct = true, 429, sql.NullFloat64{Float64: 100, Valid: true}
+	newCycle := makeRow("new", 27, 3)
+	newCycle.LimitWeeklyReset.Int64 = reset.Add(24 * time.Hour).UnixMilli()
+	insertRows(t, p, makeRow("before", 0, -1), makeRow("baseline", 1, 10), makeRow("first", 2, -1), makeRow("split", 2, -1), makeRow("second", 3, 13), failed, makeRow("drop", 5, 9), makeRow("after", 26, 12), newCycle, makeRow("tail", 28, -1))
+	var got struct {
+		Accounts []struct {
+			Requests int
+			Measured int     `json:"measured_requests"`
+			Points   float64 `json:"weekly_pct"`
+			Series   []struct {
+				T        int64
+				Requests int
+				Cost     float64 `json:"cost_usd"`
+			}
+		}
+	}
+	callManagementJSON(t, p, "plan-value", url.Values{"from": {strconv.FormatInt(start.UnixMilli(), 10)}, "to": {strconv.FormatInt(start.Add(2*24*time.Hour).UnixMilli(), 10)}}, &got)
+	if len(got.Accounts) != 1 {
+		t.Fatalf("unexpected report: %+v", got)
+	}
+	a := got.Accounts[0]
+	if a.Requests != 8 || a.Measured != 3 || a.Points != 7 {
+		t.Errorf("counts: %+v", a)
+	}
+	if len(a.Series) != 2 || a.Series[0].T != start.UnixMilli() || a.Series[0].Requests != 5 || a.Series[0].Cost != 7 || a.Series[1].Requests != 3 || a.Series[1].Cost != 3 {
+		t.Errorf("trend: %+v", a.Series)
+	}
+}
+
+func TestPlanEfficiencyIsolatesProviderModelEffortAndCountsSplitCallsOnce(t *testing.T) {
+	p, _ := startPluginWith(t, "price_overrides:\n  plan-test:\n    input: 1\n    output: 2\n")
+	start := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
+	row := func(id string, second, latency int64) store.Row {
+		r := usageRow(id, start.Add(time.Duration(second)*time.Second))
+		r.AuthIndex, r.TraceID, r.ResponseModel, r.ReasoningEffort = "a", "shared", "plan-test", "high"
+		r.UncachedInput, r.OutputNonReasoning, r.LatencyMs = 1_000_000, 0, latency
+		return r
+	}
+	failed, other, unset, foreign, missing := row("fail", 3, 50), row("other", 4, 60), row("unset", 5, 70), row("foreign", 6, 80), row("missing", 7, 90)
+	failed.Failed, other.AuthIndex, unset.ReasoningEffort, foreign.Provider, missing.ResponseModel = true, "b", "", "claude", "unpriced-model"
+	insertRows(t, p, row("one", 1, 100), row("split", 1, 300), row("two", 2, 500), failed, other, unset, foreign, missing)
+	var got struct {
+		Rows []struct {
+			Provider, Model, Effort string
+			Requests                int
+			Cost                    float64 `json:"cost_usd"`
+			Median                  float64 `json:"median_ms"`
+			P90                     float64 `json:"p90_ms"`
+			Unpriced                int64   `json:"unpriced_tokens"`
+		}
+	}
+	callManagementJSON(t, p, "plan-efficiency", url.Values{"from": {strconv.FormatInt(start.UnixMilli(), 10)}, "to": {strconv.FormatInt(start.Add(time.Minute).UnixMilli(), 10)}, "account": {"a"}}, &got)
+	if len(got.Rows) != 4 {
+		t.Fatalf("rows: %+v", got.Rows)
+	}
+	for _, r := range got.Rows {
+		switch {
+		case r.Model == "unpriced-model":
+			if r.Unpriced != 1_000_000 {
+				t.Errorf("missing price: %+v", r)
+			}
+		case r.Provider == "claude", r.Effort == "unset":
+			if r.Requests != 1 {
+				t.Errorf("wrong grouping: %+v", r)
+			}
+		default:
+			if r.Provider != "codex" || r.Model != "plan-test" || r.Effort != "high" || r.Requests != 2 || r.Median != 400 || r.P90 != 480 || r.Cost != 3 {
+				t.Errorf("split call: %+v", r)
+			}
 		}
 	}
 }

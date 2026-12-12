@@ -138,6 +138,22 @@ details.card[open] > summary { margin-bottom: 8px; }
 .segbar { display: flex; gap: 2px; height: 20px; margin: 6px 0; }
 .segbar div { border-radius: 4px; min-width: 2px; }
 .table-wrap { overflow-x: auto; }
+#breakdown .seg { flex-wrap: wrap; max-width: 100%; }
+#breakdown-table :is(th, td) { padding-inline: 5px; }
+#breakdown-table th { white-space: normal; }
+#breakdown-table :is(th, td):first-child {
+  position: sticky; left: 0; z-index: 1; background: var(--surface);
+  min-width: 105px; max-width: min(34vw, 200px); overflow-wrap: anywhere; white-space: normal;
+}
+#breakdown-table .link { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+#breakdown-table .model-name { display: grid; grid-template-columns: 10px minmax(0, 1fr); align-items: baseline; column-gap: 5px; }
+#breakdown-table .provider-name { grid-column: 2; margin-left: 0; }
+#breakdown-table .model-name .link { justify-self: start; }
+@media (max-width: 640px) {
+  #breakdown .seg { gap: 4px; }
+  #breakdown .seg button { margin: 0; border-radius: 5px; font-size: 13px; }
+  .filters label, .filters select, .controls, .controls label, .controls select { min-width: 0; max-width: 100%; }
+}
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; font-variant-numeric: tabular-nums; }
 th { color: var(--ink-2); font-weight: 600; font-size: 12px; }
@@ -159,6 +175,9 @@ summary { cursor: pointer; color: var(--ink-2); font-size: 12px; }
 #breakdown-table table.errors-table th:nth-child(3), #breakdown-table table.errors-table td:nth-child(3),
 #breakdown-table table.errors-table th:nth-child(4), #breakdown-table table.errors-table td:nth-child(4) { text-align: left; }
 .req-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 16px; margin: 4px 0 8px; font-size: 12px; text-align: left; white-space: normal; }
+@media (min-width: 900px) {
+  .req-fields { grid-template-columns: repeat(2, max-content minmax(0, 1fr)); }
+}
 .req-fields dt { color: var(--muted); }
 .req-fields dd { margin: 0; overflow-wrap: anywhere; }
 .pager { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: 12px; color: var(--ink-2); }
@@ -216,7 +235,62 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
 .cost-edit { display: inline-flex; align-items: center; gap: 4px; }
 .cost-input { width: 5.5em; text-align: right; min-height: 28px; padding: 2px 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .plan-badge { display: inline-block; font-size: 11px; color: var(--ink-2); background: var(--wash); border-radius: 4px; padding: 1px 5px; margin-left: 6px; }
-#plans-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#plans .card-head { align-items: center; }
+#plans h3 { font-size: 14px; color: var(--ink); margin: 0; font-weight: 600; }
+#plans .plan-section { margin-top: 18px; border-top: 1px solid var(--grid); padding-top: 16px; }
+#plans .plan-nav { display: flex; gap: 20px; margin: 8px 0 16px; border-bottom: 1px solid var(--grid); }
+#plans .plan-nav button { background: none; color: var(--ink-2); padding: 8px 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; }
+#plans .plan-nav button[aria-pressed="true"] { color: var(--ink); border-color: currentColor; font-weight: 600; }
+#plans .plan-nav button:hover { color: var(--ink); background: var(--wash); }
+#plans .controls, #plans label { min-width: 0; max-width: 100%; }
+#plans select { max-width: 100%; }
+#plans .analysis-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+#plans .analysis-head button { font-size: 12px; }
+#plans .analysis-head .seg { max-width: 100%; }
+#plans-tiles { font-variant-numeric: tabular-nums; margin-bottom: 8px; }
+.plan-focus { padding: 14px; border: 1px solid var(--grid); background: var(--wash); border-radius: 8px; margin: 12px 0; }
+.plan-focus .tiles { margin: 10px 0; }
+.plan-focus .tile .value { font-size: 17px; }
+.plan-focus h3 { overflow-wrap: anywhere; }
+.plan-note { color: var(--ink-2); font-size: 12px; margin: 6px 0; }
+#plans button.plan-bar-row { text-align: left; border-color: transparent; padding: 6px; }
+#plans button.plan-bar-row[aria-pressed="true"], #plans tr.selected { background: var(--wash); color: var(--ink); }
+#plans .plan-bars { gap: 4px; }
+.plan-parity { position: absolute; inset-block: -4px; border-left: 1px dashed var(--ink); }
+.plan-tail { height: 100%; border-radius: 0 4px 4px 0; background: var(--surface); opacity: .58; margin-left: auto; }
+#plans .plan-analysis-table { margin-top: 12px; }
+#plans .plan-analysis-table td:first-child, #plans-table td:nth-child(2) { max-width: min(26vw, 270px); white-space: normal; overflow-wrap: anywhere; }
+#plans td button.link { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+#plans-table th { white-space: normal; min-width: 72px; }
+#plans-table th:first-child { min-width: 36px; }
+#plans-table th:nth-child(2), #plans-table td:nth-child(2) { min-width: 100px; text-align: left; }
+#plans-table :is(th, td):is(:nth-child(4), :nth-child(5)) { min-width: 146px; max-width: 200px; white-space: normal; }
+#plans-table td:last-child { white-space: normal; overflow-wrap: anywhere; min-width: 90px; max-width: 160px; }
+#plans-table .plan-token { display: block; }
+#plans-table .plan-token + .plan-token { margin-top: 6px; }
+#plans .plan-analysis-table th:first-child, #plans .plan-analysis-table td:first-child,
+#plans-table th:nth-child(2), #plans-table td:nth-child(2) { position: sticky; left: 0; background: var(--surface); z-index: 1; }
+#plans .plan-analysis-table tr.selected td:first-child { background: var(--surface); box-shadow: inset 3px 0 var(--ink-2); }
+#plans .plan-analysis-table .plan-sub { text-align: inherit; }
+.plan-ratio { display: inline-flex; align-items: center; justify-content: end; gap: 6px; }
+.plan-ratio .plan-bar-track { width: clamp(38px, 12vw, 170px); height: 9px; }
+#plans .chart { min-width: 0; }
+#plans .chart svg { width: 100%; display: block; }
+#plans .plan-data { margin: 10px 0; }
+#plans .plan-data button { font-size: 12px; }
+#plans .plan-data button[aria-pressed=true] { color: var(--ink); background: var(--wash); border-color: var(--ink-2); }
+#plans svg [tabindex="0"]:focus-visible { outline-offset: 2px; }
+@media (max-width: 640px) {
+  #plans .plan-nav { gap: 8px; justify-content: space-between; }
+  #plans .plan-nav button { font-size: 12px; }
+  #plans .controls label { width: 100%; }
+  #plans .plan-analysis-table td:first-child, #plans-table td:nth-child(2) { max-width: 36vw; overflow-wrap: anywhere; white-space: normal; }
+  #plans .plan-ratio { display: grid; justify-items: end; }
+  #plans .plan-bar-row { grid-template-columns: minmax(0, 1fr) auto; }
+  #plans .plan-bar-track { grid-row: 2; grid-column: 1/-1; }
+  #plans .plan-bar-val { grid-column: 2; grid-row: 1; }
+  #plans .tile .value { font-size: 17px; overflow-wrap: anywhere; }
+}
 .plan-bars { display: flex; flex-direction: column; gap: 10px; margin: 14px 0 18px; }
 .plan-bar-row { display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) 5em; align-items: center; gap: 6px 12px; font-size: 12px; }
 .plan-bar-name { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--ink); font-weight: 500; }
@@ -320,8 +394,8 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
     <section id="plans" class="card plans-only" hidden aria-labelledby="plans-title">
       <div class="card-head">
         <div>
-          <h2 id="plans-title">Plan value</h2>
-          <p class="sub">Compares subscription cost against API-priced value by tier or account. Recorded value covers all proxied traffic, including calls after early resets and account switches.</p>
+          <h2 id="plans-title">Subscription plans</h2>
+          <p class="sub">API value includes traffic after early resets and account switches. Fees use monthly plan prices and exclude extra usage charges.</p>
         </div>
         <div class="controls">
           <label>Period
@@ -332,10 +406,11 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
               <option value="90d">Last 90 days</option>
             </select>
           </label>
-          <label>Rank by
+          <label>Rank comparison by
             <select id="plans-sort">
               <option value="recordedUSD" selected>Recorded API value / account</option>
               <option value="realized">Recorded API value / $1</option>
+              <option value="cost100">Fee / 100 successful calls</option>
               <option value="potential">Estimated weekly API value / $1</option>
               <option value="cycleUSD">Estimated weekly API value / account</option>
               <option value="output">Output tokens</option>
@@ -361,12 +436,49 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
       <div class="section-content">
         <div id="plans-tiles" class="tiles"></div>
         <p id="plans-note" class="notice"></p>
-        <h3 id="plans-chart-title" class="hero-label"></h3>
+        <div class="plan-nav" role="group" aria-label="Plan analysis">
+          <button type="button" data-plans-view="value" aria-pressed="true">Value</button>
+          <button type="button" data-plans-view="quota" aria-pressed="false">Weekly quota</button>
+          <button type="button" data-plans-view="efficiency" aria-pressed="false">Model efficiency</button>
+        </div>
+        <div id="plans-value">
+          <div class="analysis-head">
+            <h3 id="plans-chart-title"></h3>
+            <div class="seg" role="group" aria-label="Value metric">
+              <button type="button" data-plan-metric="recordedUSD" aria-pressed="true">API / account</button>
+              <button type="button" data-plan-metric="realized" aria-pressed="false">API / $1</button>
+              <button type="button" data-plan-metric="cost100" aria-pressed="false">Fee / 100 calls</button>
+            </div>
+          </div>
         <p id="plans-chart-basis" class="sub"></p>
         <div id="plans-chart" class="plan-bars" role="group" aria-labelledby="plans-chart-title"></div>
-        <h3 id="plans-429-title" class="hero-label">Quota reported on HTTP 429 calls</h3>
+          <div id="plans-value-detail"></div>
+        </div>
+        <div id="plans-quota" hidden>
+          <div class="analysis-head">
+            <h3>Weekly capacity</h3>
+            <div class="seg" role="group" aria-label="Weekly capacity metric">
+              <button type="button" data-plan-capacity="calls" aria-pressed="true">Calls</button>
+              <button type="button" data-plan-capacity="cost" aria-pressed="false">API value</button>
+            </div>
+          </div>
+          <p class="sub">Select a row for its history. Estimates assume the same mix of work. Usage outside CPA can move the quota.</p>
+          <div id="plans-capacity"></div>
+        </div>
+        <div id="plans-efficiency" hidden>
+          <div class="analysis-head">
+            <h3>Cost and latency by model and reasoning effort</h3>
+            <div class="seg" role="group" aria-label="Latency percentile">
+              <button type="button" data-plan-latency="median" aria-pressed="true">Median</button>
+              <button type="button" data-plan-latency="p90" aria-pressed="false">p90</button>
+            </div>
+          </div>
+          <p class="sub">Lower left means faster and cheaper at API prices. Each point covers successful calls across accounts. A task can take several calls.</p>
+          <div id="plans-models"></div>
+        </div>
+        <div class="plan-section"><h3 id="plans-429-title">Quota reported on HTTP 429 calls</h3></div>
         <div id="plans-429" class="plan-bars" role="group" aria-labelledby="plans-429-title"></div>
-        <h3 class="hero-label">Plan comparison</h3>
+        <div class="plan-section"><h3>Plan comparison</h3></div>
         <div id="plans-table" class="table-wrap" style="margin-top:14px"></div>
         <details id="plans-config">
           <summary>Save custom monthly prices in plugin config</summary>
@@ -633,6 +745,7 @@ const initialState = () => ({
   view: 'usage', dailyMode: 'cost', driftGroup: 'response_model', driftMetric: 'input', driftStat: 'median', driftScale: 'absolute', driftMinimum: 5, driftSelection: new Set(), by: 'model',
   reqSort: 'recent', reqOutcome: 'all', reqOffset: 0,
   weeklyRange: 'week', weeklyFocus: '',
+  plansView: 'value', plansFocus: '', quotaFocus: '', plansCapacity: 'calls', plansLatency: 'median', plansModel: '',
   plansGroup: 'plan', plansSort: 'recordedUSD', plansUnit: 'realized',
 });
 const state = initialState();
@@ -770,7 +883,9 @@ const intFmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const compactFmt = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 const fmtInt = (n) => intFmt.format(n || 0);
 const fmtCompact = (n) => (Math.abs(n) < 10000 ? intFmt.format(n || 0) : compactFmt.format(n));
-const fmtPct = (r) => (r * 100).toFixed(r >= 0.995 || r === 0 ? 0 : 1) + '%';
+const fmtPct = (r) => r > 0 && r < .001 ? '<0.1%' : (r * 100).toFixed(r >= 0.995 || r === 0 ? 0 : 1) + '%';
+const callTime = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const fmtCallTime = t => callTime.format(t);
 function fmtUSD(v) {
   const digits = v >= 100 ? 0 : v >= 0.01 || v === 0 ? 2 : 4;
   return '$' + v.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -883,9 +998,8 @@ function niceStep(max, count) {
 // frame draws the y grid and x labels and returns the plot geometry.
 // minStep keeps count axes on whole numbers. right leaves room for labels at
 // the end of lines.
-function frame(container, xs, maxY, fmtY, fmtX, minStep = 0, right = 8, minY = 0) {
+function frame(container, xs, maxY, fmtY, fmtX, minStep = 0, right = 8, minY = 0, height = 240) {
   const width = Math.max(280, container.clientWidth);
-  const height = 240;
   const span = maxY - minY;
   const step = span > 0 ? Math.max(minStep, niceStep(span, 4)) : 1;
   const bottom = Math.floor(minY / step) * step;
@@ -1601,8 +1715,8 @@ function renderBreakdown() {
     }
     if (b.by === 'model') {
       const provider = r.provider || 'unknown';
-      return el('span', {},
-        el('span', { class: 'key-rect', style: 'background:' + colorFor('provider', r.provider), title: provider }), ' ',
+      return el('span', { class: 'model-name' },
+        el('span', { class: 'key-rect', style: 'background:' + colorFor('provider', r.provider), title: provider }),
         el('button', { class: 'link', type: 'button', text: key, title: `Filter by ${key} on ${provider}`, onclick: () => {
           setFilter('provider', r.provider, { refresh: false });
           setFilter('model', key);
@@ -1628,9 +1742,9 @@ function renderBreakdown() {
   };
   const titles = { provider: 'Provider', day: 'Day', client: 'Client', user_agent: 'User-Agent', api_key: 'API key hash', reasoning_effort: 'Reasoning effort', account: 'Account' };
   const showFailed = b.by === 'provider' || b.rows.some((r) => r.failed > 0);
-  const headers = [titles[b.by] || 'Model', 'Requests']
-    .concat(showFailed ? ['Failed'] : [])
-    .concat(['Uncached in', 'Cache read', 'Cache write', 'Output', 'Reasoning', 'Cost', 'Per request', 'Share', 'Median in', 'Median out', 'Per 1M', 'Cache hit']);
+  const headers = [titles[b.by] || 'Model', 'Successful calls']
+    .concat(showFailed ? ['Failed records'] : [])
+    .concat(['Uncached in', 'Cache read', 'Cache write', 'Output', 'Reasoning', 'Cost', 'Per request', 'Cost share', 'Median in', 'Median out', 'Per 1M', 'Cache hit']);
   container.replaceChildren(table(
     headers,
     b.rows.map((r) => {
@@ -1639,7 +1753,8 @@ function renderBreakdown() {
         .concat(showFailed ? [failText] : [])
         .concat([fmtCompact(r.uncached_input), fmtCompact(r.cache_read), fmtCompact(r.cache_write),
           fmtCompact(r.output), fmtCompact(r.reasoning), r.unpriced_tokens > 0 && r.cost_usd === 0 ? 'unpriced' : fmtUSD(r.cost_usd),
-          r.requests > 0 && r.cost_usd > 0 ? fmtUSD(r.cost_usd / r.requests) : '-', fmtPct(r.cost_share), fmtCompact(r.median_input), fmtCompact(r.median_output),
+          r.requests > 0 && r.cost_usd > 0 ? fmtUSD(r.cost_usd / r.requests) : '-', fmtPct(r.cost_share),
+          r.requests ? fmtCompact(r.median_input) : '–', r.requests ? fmtCompact(r.median_output) : '–',
           r.cost_per_million_tokens > 0 ? fmtUSD(r.cost_per_million_tokens) : '-', fmtPct(r.cache_hit_rate)]);
     }),
   ));
@@ -2012,8 +2127,9 @@ function fmtMoney(amount, currency) {
 }
 function fmtSpendNode(r) {
   const { used, limit, currency } = r.spend;
-  const amount = limit === null ? fmtMoney(used, currency) : `${fmtMoney(used, currency)} of ${fmtMoney(limit, currency)}`;
-  const tail = ' ' + amount + (limit !== null && used >= limit ? ' (limit reached)' : '');
+  const amount = fmtMoney(used, currency);
+  const tail = ' ' + amount + (limit === null ? '' : limit === 0 ? ' (reported limit ' + fmtMoney(limit, currency) + ')'
+    : ' of ' + fmtMoney(limit, currency) + (used >= limit ? ' (limit reached)' : ''));
   return el('span', {}, emailNode(accountName(r.account)), tail);
 }
 function joinNodes(nodes, sep = ', ') {
@@ -2554,7 +2670,7 @@ async function loadPlans(current, quiet = false) {
     const active = allFiles.filter((f) => !f.disabled);
     const needDetect = active.filter((f) => !detectedPlans.has(f.auth_index) && isOAuthAccount(f));
     const publish = (checking) => {
-      plansData = { period, range, val, credentials: allFiles, checking };
+      plansData = { period, range, val, credentials: allFiles, checking, extra: {} };
       data.credentials = allFiles;
       document.getElementById('key-form').hidden = true;
       document.getElementById('app').hidden = false;
@@ -2569,7 +2685,7 @@ async function loadPlans(current, quiet = false) {
     });
     if (!current()) return;
     publish(false);
-    await health;
+    await Promise.all([health, loadPlanPanel()]);
   } catch (err) {
     if (!current()) return;
     if (!quiet && !plansData) sectionState('plans', 'Could not load. Refresh to retry.');
@@ -2577,11 +2693,45 @@ async function loadPlans(current, quiet = false) {
   }
 }
 
+// Supplementary queries belong to one period and one management session.
+// An unavailable chart must not hide the paid usage or price editor.
+async function loadPlanPanel() {
+  const report = plansData;
+  if (!report || report.checking) return;
+  const view = state.plansView;
+  const routes = view === 'quota' ? ['limit-leftover', 'limit-history']
+    : view === 'efficiency' ? ['plan-efficiency'] : [];
+  await Promise.all(routes.map(async route => {
+    if (report.extra[route]) return;
+    const part = {};
+    report.extra[route] = part;
+    try {
+      const data = await api(route, report.range);
+      const valid = route === 'limit-history' ? validHistory(data)
+        : route === 'limit-leftover' ? Array.isArray(data?.cycles) && data.cycles.every(c =>
+          Number.isFinite(c?.used_pct) && Number.isSafeInteger(c.ended_at))
+        : Array.isArray(data?.rows) && data.rows.every(r =>
+          typeof r?.provider === 'string' && typeof r.model === 'string' && typeof r.effort === 'string' &&
+          Number.isSafeInteger(r.requests) && r.requests > 0 && Number.isFinite(r.cost_usd) &&
+          Number.isFinite(r.median_ms) && Number.isFinite(r.p90_ms) && Number.isSafeInteger(r.unpriced_tokens));
+      if (!valid) throw new Error('Invalid response.');
+      part.data = data;
+    } catch (error) {
+      if (plansData !== report || state.view !== 'plans') return;
+      if (error instanceof AuthError) { showLoadError(error); return; }
+      part.error = error.message;
+    }
+    if (plansData === report && state.view === 'plans' && state.plansView === view) renderPlanPanel();
+  }));
+}
+
+const fmtPoints = x => x.toLocaleString(undefined, { maximumFractionDigits: 3 });
 const fmtMult = (x) => (x === null || x === undefined ? '-' : x.toFixed(x >= 10 ? 1 : 2) + '×');
 
 function renderPlans() {
   if (!plansData) return;
   const { range, val, credentials, checking } = plansData;
+  plansData.width = document.getElementById('plans').clientWidth;
   for (const id of ['plans-tiles', 'plans-table', 'plans-config']) document.getElementById(id).hidden = checking;
   const { days: effectiveDays, clamped } = effectiveRangeDays(range.from, range.to, val.data_since || 0);
   const configCosts = val.plan_costs || {};
@@ -2647,37 +2797,41 @@ function renderPlans() {
     quotaByParent.get(parentKey).push(qr);
   }
 
-  // Summary tiles always use whole-account rows so every paid subscription is
-  // counted once with its complete realized API value.
-  const paidAccounts = wholeAccountRows.filter((r) => !r.isApiKey && r.monthlyCost > 0);
-  const totalMonthly = paidAccounts.reduce((s, r) => s + r.monthlyCost, 0);
-  const totalPeriodSub = paidAccounts.reduce((s, r) => s + (r.periodCost || 0), 0);
-  const totalRealizedAPI = paidAccounts.reduce((s, r) => s + r.realized.costUSD, 0);
-  const overallRealized = totalPeriodSub > 0 ? totalRealizedAPI / totalPeriodSub : null;
+  const summary = planSummary(wholeAccountRows);
   document.getElementById('plans-tiles').replaceChildren(
-    tile('Monthly subscriptions', fmtUSD(totalMonthly), `${fmtInt(paidAccounts.length)} paid account${paidAccounts.length === 1 ? '' : 's'}`),
-    tile('Usage on paid subscriptions', fmtUSD(totalRealizedAPI), overallRealized !== null ? `${fmtMult(overallRealized)} on ${fmtUSD(totalPeriodSub)} of subscriptions in this period` : ''),
+    tile('Monthly subscriptions', fmtUSD(summary.monthly), fmtInt(summary.accounts) + (summary.accounts === 1 ? ' paid account' : ' paid accounts')),
+    tile('Usage on paid subscriptions', summary.apiValue === null ? 'Unpriced' : fmtUSD(summary.apiValue),
+      summary.unpriced ? fmtInt(summary.unpriced) + ' unpriced tokens' : 'At API prices'),
+    tile('Value per subscription dollar', fmtMult(summary.leverage), fmtUSD(summary.fees) + ' in prorated fees'),
+    tile('Fee per 100 successful calls', summary.fee100 === null ? '–' : fmtUSD(summary.fee100), fmtInt(summary.calls) + ' calls on paid plans'),
   );
 
   const notes = [];
   if (clamped) notes.push(`Recording covers ${effectiveDays.toFixed(1)} days of this range, so realized subscription cost is scaled to match.`);
   const unpricedCount = wholeAccountRows.filter((r) => !r.isApiKey && r.monthlyCost === null).length;
   if (unpricedCount > 0) notes.push(`${fmtInt(unpricedCount)} account${unpricedCount === 1 ? ' has' : 's have'} no default monthly price. Type a USD/month figure in the table to include ${unpricedCount === 1 ? 'it' : 'them'} in the per-dollar ranking.`);
-  if (wholeAccountRows.some(r => r.unpricedTokens > 0)) notes.push('Unpriced tokens contribute $0 to the API estimate. See Cost quality in Usage.');
+  if (wholeAccountRows.some(r => r.unpricedTokens > 0)) notes.push('API values exclude unpriced tokens. See Cost quality in Usage.');
   if (projected && quotaGrouped.some((r) => r.sharedPlan)) notes.push('Rows marked shared plan divide into separate weekly buckets under one subscription fee.');
   document.getElementById('plans-note').textContent = checking
     ? 'Plan names and subscription costs will update as providers respond.' : notes.join(' ');
 
   const tokenBasis = unit === 'pct' ? 'per weekly quota point' : unit === 'potential' ? 'per subscription dollar at full weekly quota' : 'per subscription dollar in the period';
   const dollarTitles = {
-    recordedUSD: 'Recorded API value per account in the period',
+    recordedUSD: 'Recorded API value per account',
+    cost100: 'Subscription fee per 100 successful calls',
     realized: 'Recorded API value per subscription dollar',
     potential: 'Estimated API value per subscription dollar at 100 weekly quota points',
     cycleUSD: 'Estimated API value per account at 100 weekly quota points',
   };
   const chartTitle = tokenMetric ? tokenMetric + ' ' + tokenBasis : dollarTitles[state.plansSort];
   document.getElementById('plans-chart-title').textContent = chartTitle;
-  document.getElementById('plans-chart-basis').textContent = projected
+  pressed('#plans', 'data-plan-metric', state.plansSort);
+  const cost100 = state.plansSort === 'cost100';
+  const multiple = ['realized', 'potential'].includes(state.plansSort);
+  const pricedBar = ['recordedUSD', 'realized'].includes(state.plansSort);
+  const basis = cost100
+    ? 'Lower is cheaper. Fees include idle accounts on the same plan. One task may involve several calls.'
+    : projected
     ? 'Uses recorded tokens between weekly quota readings. A full cycle assumes the same mix of models and tokens. Short-window limits can restrict when that quota is usable.'
     : state.plansSort === 'realized'
       ? 'Uses all traffic recorded in this period per subscription. A return of 10× means $10 at API rates per $1 of subscription cost, prorated to the period.'
@@ -2686,29 +2840,46 @@ function renderPlans() {
         : 'Uses all tokens recorded in this period per $1 of subscription cost, prorated to the period.';
   const chartEl = document.getElementById('plans-chart');
   const barRows = ranked.filter(r => score(r) !== null);
-  const max = Math.max(0, ...barRows.map(score));
+  const max = barRows.reduce((v, r) => Math.max(v, score(r)), multiple ? 1 : 0);
+  const hasTail = pricedBar && barRows.some(r => r.afterEarlyResetUSD > 0);
+  document.getElementById('plans-chart-basis').textContent = basis
+    + (multiple ? ' The dashed line marks 1×.' : '')
+    + (hasTail ? ' Lighter segments show usage after an early reset and before the original deadline.' : '');
+  const focus = barRows.find(r => r.id === state.plansFocus) || barRows[0];
   chartEl.replaceChildren(...barRows.map(r => {
     const value = score(r);
     const label = state.plansGroup === 'account'
       ? r.name + ' (' + r.provider + ' ' + r.plan + planGroupSuffix(r) + ')'
       : r.provider + ' ' + r.plan + planGroupSuffix(r);
     const color = colorFor('provider', r.provider);
-    const formatted = tokenMetric ? fmtCompact(value) : (state.plansSort === 'cycleUSD' || state.plansSort === 'recordedUSD') ? fmtUSD(value) : fmtMult(value);
+    const formatted = tokenMetric ? fmtCompact(value) : !multiple ? fmtUSD(value) : fmtMult(value);
     const detail = [];
     if (state.plansGroup === 'plan') detail.push(r.accountCount + (r.accountCount === 1 ? ' account' : ' accounts'));
     if (projected && r.sharedPlan) detail.push('shared plan');
+    if (!projected) detail.push(fmtInt(r.requests) + ' calls');
+    if (r.monthlyCost !== null) detail.push(fmtUSD(r.monthlyCost) + '/month' + (r.accountCount > 1 ? ' per account' : ''));
     if (r.unpricedTokens > 0 && !tokenMetric) detail.push('Partial API pricing');
     if (projected && r.potential?.lowSample) detail.push('Low sample: ' + r.quotaPoints.toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' quota points');
     if (!projected && r.earlyResets) detail.push(fmtInt(r.earlyResets) + ' early weekly reset' + (r.earlyResets === 1 ? '' : 's'));
     if (!projected && r.afterEarlyResetUSD > 0) detail.push(fmtUSD(r.afterEarlyResetUSD) + ' total after early reset, before prior deadline');
-    return el('div', { class: 'plan-bar-row' },
+    const tail = pricedBar && r.afterEarlyResetUSD > 0 && r.realized.costUSD > 0
+      ? r.afterEarlyResetUSD / r.realized.costUSD : 0;
+    return el('button', { type: 'button', class: 'plan-bar-row', 'data-plan-id': r.id,
+      'aria-pressed': String(r === focus), onclick: () => {
+        state.plansFocus = r.id;
+        plansData.valueFocus = r;
+        pressed('#plans-chart', 'data-plan-id', r.id);
+        renderPlanValueDetail(r);
+      } },
       el('div', {}, el('div', { class: 'plan-bar-name' },
         state.plansGroup === 'account'
           ? el('span', {}, emailNode(r.name), ' (' + r.provider + ' ' + r.plan + planGroupSuffix(r) + ')')
           : el('span', { text: label })),
         detail.length ? el('span', { class: 'plan-sub', text: detail.join(', ') }) : null),
       el('div', { class: 'plan-bar-track', 'aria-hidden': 'true' },
-        el('div', { class: 'plan-bar-fill', style: `width:${max > 0 ? 100 * value / max : 0}%;background:${color}` })),
+        el('div', { class: 'plan-bar-fill', style: `width:${max > 0 ? 100 * value / max : 0}%;background:${color}` },
+          tail ? el('div', { class: 'plan-tail', style: `width:${100 * tail}%` }) : null),
+        multiple ? el('span', { class: 'plan-parity', style: `left:${100 / max}%` }) : null),
       el('strong', { class: 'plan-bar-val', text: formatted }));
   }));
   if (!barRows.length) chartEl.append(el('p', { class: 'notice', text: 'No subscription has data for this comparison.' }));
@@ -2722,6 +2893,9 @@ function renderPlans() {
       chartEl.append(el('p', { class: 'notice' }, 'Insufficient weekly quota history for ', ...joinNodes(missingNodes), '.'));
     }
   }
+  plansData.valueFocus = focus;
+  plansData.quotaRows = quotaGrouped;
+  renderPlanPanel();
   renderPlanRateLimits(val.rate_limits, quotaGrouped);
 
   // Ranking table
@@ -2819,17 +2993,23 @@ function renderPlans() {
 
       const realMain = r.unpricedTokens > 0 && r.realized.costUSD === 0 ? 'No priced usage' : r.realized.leverage !== null ? fmtMult(r.realized.leverage) : fmtUSD(r.realized.costUSD);
       const realSub = [r.isApiKey ? 'API price baseline' : r.periodCost > 0
-        ? `${fmtUSD(r.realized.costUSD)} API / ${fmtUSD(r.periodCost)} subscription` : `${fmtInt(r.requests)} reqs`];
+        ? `${fmtUSD(r.realized.costUSD)} API / ${fmtUSD(r.periodCost)} subscription` : ''].filter(Boolean);
       if (r.accountCount > 1) realSub.push(fmtUSD(r.realized.costUSD / r.accountCount) + ' API per account');
       if (r.quotaPoints !== null) {
-        const points = r.quotaPoints.toLocaleString(undefined, { maximumFractionDigits: 3 });
+        const points = fmtPoints(r.quotaPoints);
         realSub.push(`${points} quota point${r.quotaPoints === 1 ? '' : 's'} measured`);
       }
       if (r.earlyResets) realSub.push(`${fmtInt(r.earlyResets)} early reset${r.earlyResets === 1 ? '' : 's'} observed`);
-      const realCell = el('span', {}, el('strong', { text: realMain }), el('span', { class: 'plan-sub', text: realSub.join(', ') }));
+      realSub.push(fmtInt(r.requests) + ' successful calls');
+      const fee100 = metricScore(r, 'cost100');
+      if (fee100 !== null && !r.sharedPlan) realSub.push(fmtUSD(fee100) + ' / 100 calls');
+      if (r.unpricedTokens) realSub.push(fmtInt(r.unpricedTokens) + ' unpriced tokens');
+      const realCell = el('span', {}, el('strong', { text: realMain }), ...realSub.map(text => el('span', { class: 'plan-sub', text })));
 
-      const tokSrc = planTokenValues(r, unit);
-      const fmtTok = (v) => (tokSrc && v !== null && v !== undefined ? fmtCompact(Math.round(v)) : '-');
+      const tokenLines = planTokenLines(r, unit, subGroups);
+      const tokenCell = key => el('span', {}, ...tokenLines.map(({ name, tokens }) =>
+        el('span', { class: 'plan-token' }, tokens ? fmtCompact(Math.round(tokens[key])) : '–',
+          name ? el('span', { class: 'plan-sub', text: name }) : null)));
 
       const modelCell = r.topModel
         ? `${r.topModel} (${Math.round(r.topModelShare * 100)}%)`
@@ -2837,14 +3017,12 @@ function renderPlans() {
 
       return [
         rankCell, nameCell, costCell, potCell, realCell,
-        fmtTok(tokSrc && tokSrc.input),
-        fmtTok(tokSrc && tokSrc.cacheRead),
-        fmtTok(tokSrc && tokSrc.cacheWrite),
-        fmtTok(tokSrc && tokSrc.output),
+        tokenCell('input'), tokenCell('cacheRead'), tokenCell('cacheWrite'), tokenCell('output'),
         modelCell,
       ];
     });
     wrap.replaceChildren(table(headers, rows));
+    if (wrap.scrollWidth > wrap.clientWidth) wrap.append(el('p', { class: 'plan-note', text: 'Scroll sideways for token rates and the top model.' }));
   }
 
   // Config YAML export for edited / custom prices
@@ -2870,6 +3048,368 @@ function renderPlans() {
     }));
   }
   yamlBox.replaceChildren(...parts);
+}
+
+function planRowName(row) {
+  const name = row.provider + ' ' + row.plan;
+  return el('span', {}, el('span', { class: 'dot', style: 'margin-right:6px;background:' + colorFor('provider', row.provider) }),
+    row.name ? emailNode(row.name) : name,
+    row.name ? ' (' + name + ')' : '',
+    row.group ? el('span', { class: 'plan-sub', text: (row.groupLabel || row.group) + ', shared plan' }) : null);
+}
+
+function renderPlanValueDetail(row) {
+  const host = document.getElementById('plans-value-detail');
+  host.replaceChildren();
+  if (!row) return;
+  const { range, val } = plansData;
+  const fee = row.group ? null : metricScore(row, 'cost100');
+  const box = el('div', { class: 'plan-focus' },
+    el('div', { class: 'analysis-head' }, el('h3', {}, planRowName(row)),
+      el('span', { class: 'plan-note', text: fmtInt(row.requests) + ' successful calls' })),
+    el('div', { class: 'tiles' },
+      tile(row.group ? 'Shared fee in period' : 'Fee in period', row.periodCost === null ? '–' : fmtUSD(row.periodCost)),
+      tile('API equivalent', row.unpricedTokens && !row.realized.costUSD ? 'Unpriced' : fmtUSD(row.realized.costUSD),
+        row.unpricedTokens ? fmtInt(row.unpricedTokens) + ' unpriced tokens' : ''),
+      row.group ? tile('Weekly points measured', row.quotaPoints === null ? '–' : fmtPoints(row.quotaPoints)) :
+        tile('Fee / 100 calls', fee === null ? '–' : fmtUSD(fee)),
+      tile('Cache hit rate', row.realized.tokens.input + row.realized.tokens.cacheRead + row.realized.tokens.cacheWrite > 0 ? fmtPct(row.cacheHitRate) : '–')));
+  host.append(box);
+  const metric = state.plansSort === 'cost100' ? 'cost100'
+    : row.periodCost > 0 && !row.group && state.plansSort !== 'recordedUSD' ? 'realized' : 'recordedUSD';
+  const trend = planTrend(row, range, val.data_since, val.bucket_ms, metric);
+  if (trend.length > 1 && trend.some(p => p.value !== null)) {
+    const name = { recordedUSD: 'API value per account', realized: 'API value per $1', cost100: 'Fee per 100 calls' }[metric];
+    const fmt = metric === 'realized' ? fmtMult : fmtUSD;
+    const cadence = val.bucket_ms === HOUR ? 'hour' : range.to - range.from > 14 * DAY ? 'week' : 'day';
+    const chart = el('div', { class: 'chart' });
+    box.append(el('div', { class: 'plan-note', text: name + ' by ' + cadence + ', first and last intervals may be partial' }), chart);
+    const xs = trend.map(p => p.t);
+    const g = frame(chart, xs, Math.max(...trend.map(p => p.value || 0)), fmt, cadence === 'hour' ? fmtHour : fmtDay, 0, 8, 0, 132);
+    g.svg.setAttribute('aria-label', name + ' by ' + cadence);
+    const width = Math.max(1, Math.min(42, g.band * .7));
+    trend.forEach((p, i) => {
+      if (p.value === null) return;
+      g.svg.append(svgEl('rect', { x: g.x(i) - width / 2, y: g.y(p.value), width, height: Math.max(1, g.y(0) - g.y(p.value)), rx: 2,
+        fill: colorFor('provider', row.provider) }));
+    });
+    hitColumns(g, xs, i => {
+      const p = trend[i];
+      const title = fmtStamp(Math.max(p.t, range.from, val.data_since || 0)) + ' – ' + fmtStamp(p.end);
+      const value = p.value === null ? 'No data' : fmt(p.value);
+      const rows = [{ label: name, value }, { label: 'Successful calls', value: fmtInt(p.calls) }];
+      if (p.unpriced) rows.push({ label: 'Unpriced tokens', value: fmtInt(p.unpriced) });
+      return { title, label: title + ', ' + value, rows };
+    });
+  }
+  if (row.afterEarlyResetUSD > 0) {
+    box.append(el('p', { class: 'plan-note', text: fmtUSD(row.afterEarlyResetUSD) + ' (' +
+      fmtPct(row.afterEarlyResetUSD / row.realized.costUSD) + ' of priced usage) fell between an early reset and the original deadline.' }));
+  }
+}
+
+function renderPlanPanel() {
+  if (!plansData) return;
+  pressed('#plans', 'data-plans-view', state.plansView);
+  for (const view of ['value', 'quota', 'efficiency']) {
+    document.getElementById('plans-' + view).hidden = state.plansView !== view;
+  }
+  if (state.plansView === 'value') renderPlanValueDetail(plansData.valueFocus);
+  if (state.plansView === 'quota') renderPlanCapacity();
+  if (state.plansView === 'efficiency') renderPlanEfficiency();
+}
+
+function planPartStatus(host, route, name) {
+  const part = plansData.extra[route];
+  if (part?.data) return part.data;
+  const text = part?.error ? name + ' unavailable. ' + part.error + ' Select Refresh to retry.' : 'Loading ' + name + '…';
+  host.append(el('p', { class: 'notice', role: 'status', text }));
+  return null;
+}
+
+function renderPlanCapacity() {
+  const host = document.getElementById('plans-capacity');
+  host.replaceChildren();
+  const { quotaRows, val } = plansData;
+  const cycles = planPartStatus(host, 'limit-leftover', 'Completed cycles');
+  const history = planPartStatus(host, 'limit-history', 'Quota history');
+  const calls = state.plansCapacity === 'calls';
+  const limits = new Map(groupPlanRateLimits(val.rate_limits || [], quotaRows).map(r => [r.row, r.windows]));
+  const entries = quotaRows.filter(row => !row.isApiKey).map(row => {
+    const cap = planCapacity(row, cycles?.cycles || []);
+    const windows = limits.get(row);
+    const short = (windows?.session || 0) + (windows?.both || 0);
+    const full = calls ? cap.calls : row.potential?.fullCycleUSD ?? null;
+    return { row, cap, short, full };
+  }).sort((a, b) => (b.full ?? -1) - (a.full ?? -1));
+  if (!entries.length) {
+    host.append(el('p', { class: 'empty', text: 'No subscriptions in this period.' }));
+    return;
+  }
+  const selected = entries.find(e => e.row.id === state.quotaFocus) || entries[0];
+  const detail = el('div', { class: 'plan-focus' });
+  const fmt = calls ? fmtInt : fmtUSD;
+  const rows = entries.map(entry => {
+    const { row, cap, short, full } = entry;
+    const choose = el('button', { type: 'button', class: 'link', 'aria-pressed': String(entry === selected),
+      onclick: () => {
+        state.quotaFocus = row.id;
+        for (const b of grid.querySelectorAll('button')) {
+          b.setAttribute('aria-pressed', String(b === choose));
+          b.closest('tr').classList.toggle('selected', b === choose);
+        }
+        renderPlanHistory(detail, entry, history);
+      } }, planRowName(row));
+    const usage = cap.used === null ? '–' : el('span', { class: 'plan-ratio' },
+      el('span', { class: 'plan-bar-track' }, el('span', { class: 'plan-bar-fill', style: `display:block;width:${cap.used}%;background:${colorFor('provider', row.provider)}` })),
+      fmtShare(cap.used));
+    const sample = row.quotaPoints === null ? 'No matched readings' : fmtPoints(row.quotaPoints) + ' points';
+    const caution = row.quotaPoints !== null && row.quotaPoints < LOW_SAMPLE_WEEKLY_PCT ? ', low sample' : '';
+    return [choose, usage, cycles ? fmtInt(cap.cycles) : '–',
+      cap.used === null || full === null ? '–' : fmt(full * cap.used / 100),
+      el('strong', { text: full === null ? '–' : fmt(full) }),
+      el('span', {}, sample + caution, el('span', { class: 'plan-sub', text: [
+        row.quotaPoints !== null && row.measuredRequests !== null ? fmtInt(row.measuredRequests) + ' calls' : '',
+        row.measuredUnpriced ? fmtInt(row.measuredUnpriced) + ' unpriced tokens' : '',
+      ].filter(Boolean).join(', ') })),
+      Array.isArray(val.rate_limits) ? fmtInt(short) : '–'];
+  });
+  const grid = table([state.plansGroup === 'account' ? 'Account' : 'Plan', 'Avg. quota used', 'Cycles',
+    calls ? 'Est. calls / cycle' : 'Est. API / cycle', calls ? 'Calls at 100%' : 'API at 100%', 'Measured sample', 'Short-window 429s'], rows);
+  grid.tBodies[0].rows[entries.indexOf(selected)].classList.add('selected');
+  host.append(el('div', { class: 'table-wrap plan-analysis-table' }, grid),
+    el('p', { class: 'plan-note', text: 'Average use takes the last reading of each completed cycle, including early resets. A dash means too few readings. Short-window counts include calls where both limits were full.' }), detail);
+  renderPlanHistory(detail, selected, history);
+}
+
+function renderPlanHistory(detail, entry, history) {
+  const { row, cap, short } = entry;
+  detail.replaceChildren(el('div', { class: 'analysis-head' }, el('h3', {}, planRowName(row)),
+    el('span', { class: 'plan-note', text: cap.used === null ? 'No completed cycle readings' :
+      fmtShare(100 - cap.used) + ' left on average, ' + fmtInt(cap.early) + (cap.early === 1 ? ' early reset' : ' early resets') })));
+  if (row.potential) {
+    const mult = row.potential.leverage;
+    detail.append(el('p', { class: 'plan-note', text:
+      'At this usage mix, a full weekly quota would cover about ' + fmtUSD(row.potential.fullCycleUSD) + ' at API rates'
+      + (mult === null ? '' : ', ' + fmtMult(mult) + ' the ' + (row.group ? 'shared ' : '') + 'weekly fee') + ' per account.' }));
+  }
+  if (!history) return;
+  const accounts = row.accounts || [row];
+  const readings = (history.accounts || []).filter(a => normProvider(a.provider) === row.provider &&
+    (a.group || '') === row.group && a.points.length && accounts.some(m => m.authIndex === a.auth_index));
+  if (!readings.length) {
+    detail.append(el('p', { class: 'plan-note', text: 'No weekly readings for this selection.' }));
+    return;
+  }
+  const chart = el('div', { class: 'chart' });
+  const caption = el('p', { class: 'plan-note' });
+  const choices = el('div', { class: 'controls plan-data' });
+  const show = a => {
+    const ended = cap.ended.filter(c => c.auth_index === a.auth_index);
+    const hits = (plansData.val.rate_limits || []).filter(r => r.auth_index === a.auth_index &&
+      normProvider(r.provider) === row.provider && (r.group || '') === row.group).flatMap(r => r.short_hits || []);
+    drawPlanHistory(chart, a.points, ended, hits, row.provider);
+    const last = a.points[a.points.length - 1];
+    caption.textContent = 'Last reading ' + fmtShare(last.weekly_pct) + ' at ' + fmtStamp(last.t) + '. The dotted line continues the last reading until a reset or the end of the period.' +
+      (ended.some(c => c.early) ? ' Vertical dashes mark the first reading after an early reset.' : '') +
+      (hits.length ? ' Ticks below the plot mark intervals with short-window 429s.' : '') +
+      (short && accounts.length === 1 ? ' CPA recorded ' + fmtInt(short) + ' short-window 429s in this period.' : '');
+  };
+  detail.append(choices, chart, caption);
+  if (accounts.length > 1) {
+    choices.append(el('span', { class: 'plan-note', text: 'History by account' }));
+    readings.forEach((a, i) => {
+      const b = el('button', { type: 'button', 'aria-pressed': String(!i), onclick: () => {
+        for (const other of choices.querySelectorAll('button')) other.setAttribute('aria-pressed', String(b === other));
+        show(a);
+      } }, emailNode(accounts.find(m => m.authIndex === a.auth_index).name));
+      choices.append(b);
+    });
+  }
+  show(readings[0]);
+}
+
+function drawPlanHistory(chart, points, ended, hits, provider) {
+  const { from, to } = plansData.range;
+  const width = Math.max(260, chart.clientWidth);
+  const left = 42, right = width - 9, bottom = 147;
+  const x = at => left + (right - left) * (at - from) / (to - from);
+  const y = pct => bottom - Math.min(pct, 100) * 1.25;
+  const color = colorFor('provider', provider);
+  const svg = svgEl('svg', { viewBox: `0 0 ${width} 185`, role: 'img', 'aria-label': 'Weekly quota readings and resets' });
+  chart.replaceChildren(svg);
+  for (const pct of [0, 25, 50, 75, 100]) {
+    svg.append(svgEl('line', { x1: left, x2: right, y1: y(pct), y2: y(pct), stroke: 'var(--grid)' }),
+      svgEl('text', { x: left - 5, y: y(pct) + 4, 'text-anchor': 'end', text: pct + '%' }));
+  }
+  const step = to - from <= DAY ? 2 * HOUR : DAY;
+  const offset = tzMs();
+  const fits = labelSpacer(12);
+  for (let t = Math.ceil((from + offset) / step) * step - offset; t < to; t += step) {
+    const label = svgEl('text', { y: 180, 'text-anchor': 'middle', text: step < DAY ? fmtHour(t) : fmtDay(t) });
+    svg.append(label);
+    const half = label.getComputedTextLength() / 2;
+    const cx = Math.min(Math.max(x(t), left + half), right - half);
+    label.setAttribute('x', cx);
+    if (!fits(cx - half, cx + half)) label.remove();
+  }
+  let path = '', tail = '';
+  points.forEach((p, i) => {
+    const start = Math.max(from, p.t), stop = points[i + 1]?.t ?? to;
+    if (stop <= start) return;
+    const used = p.weekly_reset && p.weekly_reset <= start ? 0 : p.weekly_pct;
+    path += (path ? 'V' + y(used) : 'M' + x(start) + ' ' + y(used));
+    const reset = p.weekly_reset > start && p.weekly_reset < stop;
+    const span = (reset ? 'H' + x(p.weekly_reset) + 'V' + bottom : '') + 'H' + x(stop);
+    if (i === points.length - 1) tail = 'M' + x(start) + ' ' + y(used) + span;
+    else path += span;
+  });
+  svg.append(svgEl('path', { d: path, stroke: color, fill: 'none', 'stroke-width': 2 }),
+    svgEl('path', { d: tail, stroke: color, fill: 'none', 'stroke-width': 2, 'stroke-dasharray': '2 4' }));
+  const last = points[points.length - 1];
+  if (last.t >= from) svg.append(svgEl('circle', { cx: x(last.t), cy: y(last.weekly_pct), r: 4, fill: color, stroke: 'var(--surface)' }));
+  for (const c of ended.filter(c => c.early)) {
+    svg.append(svgEl('line', { x1: x(c.ended_at), x2: x(c.ended_at), y1: 10, y2: bottom, stroke: 'var(--ink-2)', 'stroke-dasharray': '4 3' }));
+  }
+  for (const t of hits) svg.append(svgEl('line', { x1: x(t), x2: x(t), y1: bottom + 4, y2: bottom + 12, stroke: 'var(--ink-2)' }));
+  const cursor = svgEl('line', { y1: 15, y2: bottom, stroke: 'var(--axis)', visibility: 'hidden' });
+  svg.append(cursor);
+  svg.addEventListener('pointermove', e => {
+    const box = svg.getBoundingClientRect();
+    const px = Math.min(right, Math.max(left, width * (e.clientX - box.left) / box.width));
+    const t = from + (px - left) * (to - from) / (right - left);
+    cursor.setAttribute('x1', px);
+    cursor.setAttribute('x2', px);
+    cursor.setAttribute('visibility', 'visible');
+    const pct = readingAt(points, t);
+    showTooltip(e, fmtStamp(t), [{ color, label: t > last.t ? 'Based on the last reading' : 'Weekly quota used', value: pct === null ? 'No reading' : fmtShare(pct) }]);
+  });
+  svg.addEventListener('pointerleave', () => { cursor.setAttribute('visibility', 'hidden'); hideTooltip(); });
+}
+
+function renderPlanEfficiency() {
+  const host = document.getElementById('plans-models');
+  host.replaceChildren();
+  const data = planPartStatus(host, 'plan-efficiency', 'Model comparison');
+  if (!data) return;
+  const rows = planEfforts(data.rows, state.plansLatency);
+  if (!rows.length) {
+    host.append(el('p', { class: 'empty', text: 'No successful model calls in this period.' }));
+    return;
+  }
+  const name = r => (r.model || 'unknown') + ', ' + r.effort;
+  const key = r => JSON.stringify([r.provider, r.model]);
+  const selected = rows.find(r => key(r) === state.plansModel);
+  const visible = selected ? rows.filter(r => key(r) === state.plansModel) : rows;
+  const plot = visible.filter(r => r.price !== null);
+  const pairs = planEffortPairs(plot);
+  const chart = el('div', { class: 'chart' });
+  const control = el('div', { class: 'controls plan-data' });
+  const providers = [...new Set(visible.map(r => r.provider))];
+  const legendEl = el('div', { class: 'legend' });
+  legend(legendEl, providers.map(p => ({ label: p, color: colorFor('provider', p) })));
+  const choose = r => {
+    state.plansModel = r && key(r) !== state.plansModel ? key(r) : '';
+    renderPlanEfficiency();
+  };
+  if (selected) control.append(el('button', { type: 'button', text: 'All models', onclick: () => choose(null) }),
+    el('strong', { text: selected.provider + ', ' + (selected.model || 'unknown') }));
+  control.append(el('span', { class: 'plan-note', text: selected
+    ? 'Showing all reported efforts for this model.'
+    : 'Select a point or model to compare effort levels. Unpriced samples stay in the table.' }));
+  host.append(control, legendEl, chart);
+  const stat = state.plansLatency === 'p90' ? 'p90' : 'Median';
+  if (plot.length) {
+    const maxCost = plot.reduce((max, r) => Math.max(max, r.price), 0);
+    const step = niceStep(maxCost || 1, chart.clientWidth > 500 ? 6 : 3);
+    const top = Math.max(step, Math.ceil(maxCost / step) * step);
+    const maxLatency = plot.reduce((max, r) => Math.max(max, r.latency), 0);
+    const g = frame(chart, [], maxLatency || 1000, fmtSeconds, fmtInt, 0, 28, 0, 274);
+    g.svg.setAttribute('aria-label', stat + ' latency against API price per 100 successful calls');
+    const x = cost => g.m.left + cost / top * (g.width - g.m.left - g.m.right);
+    const fits = labelSpacer();
+    for (let i = 0; i <= Math.round(top / step); i++) {
+      const v = i * step;
+      const label = svgEl('text', { x: x(v), y: g.height - 7, 'text-anchor': 'middle', text: fmtUSD(v) });
+      g.svg.append(label);
+      const half = label.getComputedTextLength() / 2;
+      if (!fits(x(v) - half, x(v) + half)) label.remove();
+    }
+    const connected = pairs.length && pairs.length <= 12;
+    if (connected) {
+      for (const { from, to } of pairs) {
+        g.svg.append(svgEl('line', { x1: x(from.price), x2: x(to.price), y1: g.y(from.latency), y2: g.y(to.latency),
+          stroke: colorFor('provider', from.provider), 'stroke-width': 1.5, opacity: .5 }));
+      }
+    }
+    const placed = [];
+    const positions = plot.map(r => ({ x: x(r.price), y: g.y(r.latency) }));
+    for (const r of plot) {
+      const cx = x(r.price), cy = g.y(r.latency), color = colorFor('provider', r.provider);
+      const point = svgEl('circle', { cx, cy, r: 5, fill: color, stroke: 'var(--surface)', 'stroke-width': 1.5,
+        tabindex: 0, role: 'button', style: 'cursor:pointer',
+        'aria-label': `${r.provider} ${name(r)}, ${fmtUSD(r.price)} per 100 calls, ${fmtSeconds(r.latency)}` });
+      const show = e => showTooltip(e, name(r), [
+        { color, label: r.provider + ' calls', value: fmtInt(r.requests) },
+        { label: 'API / 100 calls', value: fmtUSD(r.price) },
+        { label: stat + ' latency', value: fmtSeconds(r.latency) },
+      ]);
+      point.addEventListener('pointermove', show);
+      point.addEventListener('focus', show);
+      point.addEventListener('pointerleave', hideTooltip);
+      point.addEventListener('blur', hideTooltip);
+      const activate = () => { hideTooltip(); choose(r); };
+      point.addEventListener('click', activate);
+      point.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); }
+      });
+      g.svg.append(point);
+      if (placed.length >= 8) continue;
+      const label = svgEl('text', { y: cy - 9, class: 'marker-label', 'pointer-events': 'none',
+        text: selected ? r.effort : name(r) });
+      g.svg.append(label);
+      const width = label.getComputedTextLength();
+      const left = Math.max(g.m.left, Math.min(cx - width / 2, g.width - width - 3));
+      const right = left + width;
+      const y = [cy - 9, cy + 18].find(y =>
+        y > 10 && y <= g.y(0) && right <= g.width &&
+        !placed.some(p => Math.abs(y - p.y) < 16 && left < p.right && right > p.left) &&
+        !positions.some(p => Math.abs(y - 4 - p.y) < 12 && p.x > left - 7 && p.x < right + 7));
+      if (y === undefined) label.remove();
+      else {
+        label.setAttribute('x', left);
+        label.setAttribute('y', y);
+        placed.push({ left, right: right + 6, y });
+      }
+    }
+    host.append(el('p', { class: 'plan-note', text: 'Horizontal axis in API dollars per 100 successful calls. Vertical axis shows ' + stat.toLowerCase() + ' latency.'
+      + (connected ? ' Lines connect effort levels for the same model and provider.' : '') }));
+    if (selected && pairs.length) {
+      const detail = el('div', { class: 'plan-focus' });
+      for (const { from, to, priceChange, latencyChange } of pairs) {
+        const price = priceChange === null ? fmtUSD(from.price) + ' to ' + fmtUSD(to.price)
+          : priceChange === 0 ? 'Same API cost'
+          : Math.abs(priceChange).toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 1 }) +
+            (priceChange > 0 ? ' more' : ' less') + ' at API prices';
+        const latency = latencyChange === 0 ? 'same latency' :
+          (Math.abs(latencyChange) / 1000).toLocaleString(undefined, { maximumFractionDigits: 3 }) +
+          (latencyChange > 0 ? ' s slower' : ' s faster');
+        detail.append(el('div', { class: 'analysis-head' }, el('strong', { text: from.effort + ' → ' + to.effort }),
+          el('span', { text: price + ', ' + latency + ' (' + stat.toLowerCase() + ')' })));
+      }
+      host.append(detail);
+    }
+  } else chart.append(el('p', { class: 'empty', text: 'No fully priced calls for this selection.' }));
+  const grid = table(['Provider and model', 'Effort', 'Calls', 'API / 100 calls', 'Median', 'p90', 'Unpriced tokens'],
+    visible.map(r => [
+      el('button', { type: 'button', class: 'link', onclick: () => choose(r) },
+        el('span', { class: 'dot', style: 'margin-right:6px;background:' + colorFor('provider', r.provider) }),
+        r.provider + ', ' + (r.model || 'unknown')),
+      r.effort, fmtInt(r.requests), r.price === null ? '–' : fmtUSD(r.price),
+      fmtSeconds(r.median_ms), fmtSeconds(r.p90_ms), fmtInt(r.unpriced_tokens),
+    ]));
+  host.append(el('div', { class: 'table-wrap plan-analysis-table' }, grid),
+    el('p', { class: 'plan-note', text: 'Model costs use API rates. Different workloads can affect both cost and latency. Split bills count once within each model and effort.' }));
 }
 
 function renderPlanRateLimits(observations, groups) {
@@ -3044,7 +3584,7 @@ function renderRequests() {
   const body = el('tbody');
   for (const c of res.calls) {
     const cells = [
-      fmtStamp(c.at), (c.models || []).join(' + ') || c.requested_model, c.client, c.account ? accountWithProviderNode(c.account) : '-',
+      fmtCallTime(c.at), (c.models || []).join(' + ') || c.requested_model, c.client, c.account ? accountWithProviderNode(c.account) : '-',
       fmtCompact(c.uncached_input + c.cache_read + c.cache_write), fmtCompact(c.output + c.reasoning),
       c.unpriced_tokens && !c.cost_usd ? 'unpriced' : fmtUSD(c.cost_usd), c.latency_ms ? fmtSeconds(c.latency_ms) : '-',
       c.failed ? `Failed ${c.status_code || ''}`.trim() : String(c.status_code || 'OK'),
@@ -3635,12 +4175,29 @@ function wireDashboard() {
     document.getElementById('f-period').value = state.period;
     refresh();
   });
-  document.getElementById('plans-sort').addEventListener('change', (e) => {
+  document.querySelectorAll('[data-plans-view]').forEach(b => b.addEventListener('click', () => {
+    state.plansView = b.dataset.plansView;
+    renderPlanPanel();
+    loadPlanPanel().catch(showLoadError);
+  }));
+  for (const [attr, key] of [['data-plan-capacity', 'plansCapacity'], ['data-plan-latency', 'plansLatency']]) {
+    document.querySelectorAll('[' + attr + ']').forEach(b => b.addEventListener('click', () => {
+      state[key] = b.getAttribute(attr);
+      pressed('#plans', attr, state[key]);
+      renderPlanPanel();
+    }));
+  }
+  const sort = document.getElementById('plans-sort');
+  document.querySelectorAll('[data-plan-metric]').forEach(b => b.addEventListener('click', () => {
+    sort.value = b.dataset.planMetric;
+    sort.dispatchEvent(new Event('change'));
+  }));
+  sort.addEventListener('change', (e) => {
     state.plansSort = e.target.value;
     if (state.plansSort === 'potential' || state.plansSort === 'cycleUSD') {
       state.plansUnit = 'potential';
       document.getElementById('plans-unit').value = state.plansUnit;
-    } else if (state.plansSort === 'realized' || state.plansSort === 'recordedUSD') {
+    } else if (['realized', 'recordedUSD', 'cost100'].includes(state.plansSort)) {
       state.plansUnit = 'realized';
       document.getElementById('plans-unit').value = state.plansUnit;
     }
@@ -3663,6 +4220,7 @@ new ResizeObserver(() => {
       if (document.getElementById('latency').open && data.latency) renderLatency();
     }
     if (state.view === 'limits' && limitsData) drawTrends();
+    if (state.view === 'plans' && plansData && plansData.width !== document.getElementById('plans').clientWidth) renderPlans();
   }, 100);
 }).observe(document.querySelector('.wrap'));
 
