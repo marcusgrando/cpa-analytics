@@ -507,13 +507,13 @@ function fmtDuration(ms) {
 // limit-history route: {t, weekly_pct, weekly_reset}, oldest first, with
 // weekly_reset 0 when unknown.
 
-function validHistory(history) {
+function validHistory(history, percent = 'weekly_pct', reset = 'weekly_reset') {
   return Array.isArray(history?.accounts) && history.accounts.every(a =>
     typeof a?.auth_index === 'string' && a.auth_index !== '' && Array.isArray(a.points) &&
     a.points.every((p, i) =>
       Number.isSafeInteger(p?.t) && p.t >= 0 && (!i || p.t >= a.points[i - 1].t) &&
-      Number.isFinite(p.weekly_pct) && p.weekly_pct >= 0 &&
-      Number.isSafeInteger(p.weekly_reset) && p.weekly_reset >= 0));
+      Number.isFinite(p[percent]) && p[percent] >= 0 &&
+      Number.isSafeInteger(p[reset]) && p[reset] >= 0));
 }
 
 // RESET_JITTER matches the plugin's tolerance for resets a provider

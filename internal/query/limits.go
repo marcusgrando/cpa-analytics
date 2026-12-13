@@ -51,12 +51,14 @@ type LeftoverCycle struct {
 	// Early is set when a new cycle began before the reset, as when a banked
 	// Codex reset is redeemed. EndedAt is then the first reading of the new
 	// cycle, so the real end lies between LastReadingAt and EndedAt.
-	Early         bool    `json:"early"`
-	LastReadingAt int64   `json:"last_reading_at"`
-	UsedPct       float64 `json:"used_pct"`
-	LeftPct       float64 `json:"left_pct"`
-	USDPerPct     float64 `json:"usd_per_pct"`
-	LeftUSD       float64 `json:"left_usd"`
+	Early          bool    `json:"early"`
+	LastReadingAt  int64   `json:"last_reading_at"`
+	UsedPct        float64 `json:"used_pct"`
+	LeftPct        float64 `json:"left_pct"`
+	USDPerPct      float64 `json:"usd_per_pct"`
+	LeftUSD        float64 `json:"left_usd"`
+	UnpricedTokens int64   `json:"unpriced_tokens"`
+	FullCalls      float64 `json:"full_calls"`
 }
 
 // LeftoverResult lists the cycles that ended in the range, oldest first.
@@ -679,9 +681,15 @@ func LimitLeftover(db *sql.DB, f Filter, table *pricing.Table, now time.Time) (L
 			UsedPct: math.Min(c.lastPct, 100), LeftPct: math.Max(0, 100-c.lastPct),
 		}
 		var moved, cost float64
+		var calls int64
 		for _, pair := range c.pairs {
+			lc.UnpricedTokens += pair.unpriced
+			calls += pair.requests
 			moved += pair.pct
 			cost += pair.cost
+		}
+		if moved >= minBurnPct {
+			lc.FullCalls = float64(calls) * 100 / moved
 		}
 		if moved >= minBurnPct && cost > 0 {
 			lc.USDPerPct = cost / moved
@@ -755,16 +763,64 @@ func historyBucket(f Filter) int64 {
 // bucket, plus the last reading before the range within a cycle's reach. The
 // page pools them with the plan weights it reads live.
 func LimitHistory(db *sql.DB, f Filter) (HistoryResult, error) {
+	return limitReadings(db, f, false)
+}
+
+type ShortPoint struct {
+	T     int64   `json:"t"`
+	Used  float64 `json:"used"`
+	Reset int64   `json:"reset"`
+}
+
+type ShortAccount struct {
+	AuthIndex  string       `json:"auth_index"`
+	Provider   string       `json:"provider"`
+	Group      string       `json:"group,omitempty"`
+	GroupLabel string       `json:"group_label,omitempty"`
+	Points     []ShortPoint `json:"points"`
+}
+
+type ShortResult struct {
+	Accounts []ShortAccount `json:"accounts"`
+}
+
+func ShortHistory(db *sql.DB, f Filter) (ShortResult, error) {
+	history, err := limitReadings(db, f, true)
+	if err != nil {
+		return ShortResult{}, err
+	}
+	res := ShortResult{Accounts: []ShortAccount{}}
+	for _, a := range history.Accounts {
+		item := ShortAccount{AuthIndex: a.AuthIndex, Provider: a.Provider, Group: a.Group, GroupLabel: a.GroupLabel}
+		for _, p := range a.Points {
+			if p.T >= f.From.UnixMilli() {
+				item.Points = append(item.Points, ShortPoint{p.T, p.WeeklyPct, p.WeeklyReset})
+			}
+		}
+		if len(item.Points) > 0 {
+			res.Accounts = append(res.Accounts, item)
+		}
+	}
+	return res, nil
+}
+
+func limitReadings(db *sql.DB, f Filter, short bool) (HistoryResult, error) {
 	if err := rejectPartialAccountFilters(f); err != nil {
 		return HistoryResult{}, err
 	}
 	bucket := historyBucket(f)
+	kind, pct, reset := "weekly", "limit_weekly_pct", "limit_weekly_reset"
+	start := f.From.UnixMilli() - cycleLookbackMillis
+	if short {
+		kind, pct, reset = "session", "limit_session_pct", "limit_session_reset"
+		start = f.From.UnixMilli()
+	}
 	res := HistoryResult{BucketMs: bucket, Accounts: []HistoryAccount{}}
 	err := withReadTx(db, func(q querier) error {
 		where, args := f.where(false)
-		rows, err := q.Query(`SELECT auth_index, provider, requested_at, limit_weekly_pct, COALESCE(limit_weekly_reset, 0)
-			FROM requests WHERE auth_index <> '' AND limit_weekly_pct IS NOT NULL AND requested_at >= ? AND `+where+`
-			ORDER BY auth_index, provider, requested_at, id`, append([]any{f.From.UnixMilli() - cycleLookbackMillis}, args...)...)
+		rows, err := q.Query(`SELECT auth_index, provider, requested_at, `+pct+`, COALESCE(`+reset+`, 0)
+			FROM requests WHERE auth_index <> '' AND `+pct+` IS NOT NULL AND requested_at >= ? AND `+where+`
+			ORDER BY auth_index, provider, requested_at, id`, append([]any{start}, args...)...)
 		if err != nil {
 			return fmt.Errorf("limit history: %w", err)
 		}
@@ -804,10 +860,10 @@ func LimitHistory(db *sql.DB, f Filter) (HistoryResult, error) {
 			return fmt.Errorf("limit history rows: %w", err)
 		}
 
-		snapWhere, snapArgs := snapshotFilterWhere(f, f.From.UnixMilli()-cycleLookbackMillis, f.To.UnixMilli())
+		snapWhere, snapArgs := snapshotFilterWhere(f, start, f.To.UnixMilli())
 		snapRows, err := q.Query(`SELECT auth_index, provider, group_id, group_label, recorded_at, used_pct, reset_at
-			FROM quota_snapshots WHERE window_kind = 'weekly' AND `+snapWhere+`
-			ORDER BY auth_index, lower(provider), group_id, recorded_at, id`, snapArgs...)
+			FROM quota_snapshots WHERE window_kind = ? AND `+snapWhere+`
+			ORDER BY auth_index, lower(provider), group_id, recorded_at, id`, append([]any{kind}, snapArgs...)...)
 		if err != nil {
 			return fmt.Errorf("limit history snapshots: %w", err)
 		}

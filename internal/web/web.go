@@ -14,6 +14,12 @@ var page []byte
 // scales live in plain scripts so bun can test them. The page stays a single
 // static file, so each is inlined at its placeholder.
 var (
+	//go:embed insights.js
+	insightsScript []byte
+	//go:embed insight-views.js
+	viewsScript []byte
+	//go:embed dashboard.css
+	dashboardStyle []byte
 	//go:embed limits.js
 	limitsScript []byte
 	//go:embed compare.js
@@ -35,15 +41,18 @@ var (
 )
 
 var index = inline(page, map[string][]byte{
-	"/* limits.js */":    limitsScript,
-	"/* compare.js */":   compareScript,
-	"/* colors.js */":    colorsScript,
-	"/* tooltip.js */":   tooltipScript,
-	"/* sparkline.js */": sparklineScript,
-	"/* endlabels.js */": endLabelsScript,
-	"/* scatter.js */":   scatterScript,
-	"/* drift.js */":     driftScript,
-	"/* plans.js */":     plansScript,
+	"/* insights.js */":      insightsScript,
+	"/* insight-views.js */": viewsScript,
+	"/* dashboard.css */":    dashboardStyle,
+	"/* limits.js */":        limitsScript,
+	"/* compare.js */":       compareScript,
+	"/* colors.js */":        colorsScript,
+	"/* tooltip.js */":       tooltipScript,
+	"/* sparkline.js */":     sparklineScript,
+	"/* endlabels.js */":     endLabelsScript,
+	"/* scatter.js */":       scatterScript,
+	"/* drift.js */":         driftScript,
+	"/* plans.js */":         plansScript,
 })
 
 func inline(page []byte, scripts map[string][]byte) []byte {

@@ -417,6 +417,8 @@ test('forgetting a key clears usage metadata, account profiles and visible healt
   vm.runInContext(page.slice(page.indexOf('const initialState ='), page.indexOf('const state = initialState()')), ctx);
   vm.runInContext(page.slice(page.indexOf('const blankApp ='), page.indexOf('function wireDashboard()')), ctx);
   ctx.state.account = 'previous account';
+  ctx.state.sessionFocus = 'previous session';
+  ctx.state.extraQuota = 75;
   ctx.tooltip.children = ['previous price'];
   app.hidden = false;
   app.children = ['sensitive table'];
@@ -431,6 +433,8 @@ test('forgetting a key clears usage metadata, account profiles and visible healt
   expect(app.children).toEqual([]);
   expect(app.hidden).toBe(true);
   expect(ctx.state.account).toBe('');
+  expect(ctx.state.sessionFocus).toBe('');
+  expect(ctx.state.extraQuota).toBe(50);
   expect(ctx.tooltip.children).toEqual([]);
   expect(canceled).toContain(123);
   expect(ctx.autoRefresh.due).toBe(false);
@@ -584,6 +588,7 @@ test('health shows only collection or pricing failures, while unpriced tokens re
   ctx.renderCostWarning();
   expect(node('cost-warning').hidden).toBe(false);
   expect(node('cost-warning').textContent).toContain('42 tokens');
+  expect(node('cost-warning').textContent).toContain('exclude');
   ctx.data.summary.totals.cost_quality.unpriced_tokens = 0;
   ctx.renderCostWarning();
   expect(node('cost-warning').hidden).toBe(true);
@@ -1058,17 +1063,18 @@ test('daily peak follows the chosen unit, including an empty range after a popul
     el() {}, svgEl() {}, colorFor() {}, legend(container, entries) { container.replaceChildren(...entries.map(e => e.label)); }, table() {}, hitColumns() {},
     frame: () => ({svg: {setAttribute() {}, append() {}}, x: Number, y: v => -v, band: 20}),
   });
-  vm.runInContext(page.slice(page.indexOf('function renderDaily()'), page.indexOf('const MARKER_KINDS')), ctx);
+  vm.runInContext(page.slice(page.indexOf('function displayProviderName('), page.indexOf('function buildWeeklySeries(')) +
+    page.slice(page.indexOf('function renderDaily()'), page.indexOf('const MARKER_KINDS')), ctx);
   ctx.renderDaily();
   expect(node('daily-sub').textContent).toContain('Day 1');
   expect(node('daily-sub').textContent).toContain('$11');
-  expect(node('daily-sub').textContent).toContain('a ($6)');
-  expect(node('daily-legend').children).toEqual(['a $10', 'b $5']);
+  expect(node('daily-sub').textContent).toContain('A ($6)');
+  expect(node('daily-legend').children).toEqual(['A $10', 'B $5']);
   ctx.state.dailyMode = 'tokens';
   ctx.renderDaily();
   expect(node('daily-sub').textContent).toContain('Day 2');
   expect(node('daily-sub').textContent).toContain('200 tokens');
-  expect(node('daily-legend').children).toEqual(['a 300 tokens', 'b 50 tokens']);
+  expect(node('daily-legend').children).toEqual(['A 300 tokens', 'B 50 tokens']);
   ctx.data.daily.points = [];
   ctx.renderDaily();
   expect(node('daily-sub').textContent).not.toContain('Day 2');
@@ -1188,4 +1194,142 @@ test('breakdown distinguishes failed records from successful calls when every at
   expect(rows[0].slice(1, 3)).toEqual(['0', '292 (100%)']);
   expect(headers).toContain('Cost share');
   for (const name of ['Median in', 'Median out']) expect(rows[0][headers.indexOf(name)]).toBe('–');
+});
+
+test('sessions use the shared filters and activity waits for expansion', async () => {
+  const {ctx,calls,node,responses,renders} = dashboard();
+  ctx.renderSessions=()=>renders.push('sessions');
+  ctx.renderTraffic=()=>renders.push('traffic');
+  responses.sessions={rows:[]};
+  responses.traffic={rows:[]};
+  ctx.state.view='sessions';
+  ctx.state.model='test-model';
+  await ctx.refresh();
+  expect(calls.find(c=>c.route==='sessions')?.params.model).toBe('test-model');
+  expect(renders).toContain('sessions');
+  ctx.state.view='usage';
+  await ctx.refresh();
+  expect(calls.some(c=>c.route==='traffic')).toBe(false);
+  node('activity').open=true;
+  await ctx.refreshDetail('activity');
+  expect(calls.at(-1).route).toBe('traffic');
+  expect(renders).toContain('traffic');
+});
+
+test('weekly quota selection renders the matching account history and blocked calls', () => {
+  const elements = [];
+  const row = { provider: 'codex', group: '', authIndex: 'c' };
+  const ctx = vm.createContext({
+    plansData: { val: { rate_limits: [] } },
+    planRowName: () => 'Codex', renderScenarios() {}, drawPlanHistory() {},
+    fmtShare: String, fmtInt: String, fmtStamp: String, normProvider: s => s,
+    el: (tag, attrs) => {
+      const node = { tag, ...attrs };
+      elements.push(node);
+      return node;
+    },
+  });
+  vm.runInContext(page.slice(page.indexOf('function renderPlanHistory('), page.indexOf('function drawPlanHistory(')), ctx);
+  ctx.renderPlanHistory({ append() {}, replaceChildren() {} }, { row, cap: { ended: [], used: null }, short: 2 },
+    { accounts: [{ provider: 'codex', auth_index: 'c', points: [{ t: 1000, weekly_pct: 35 }] }] });
+  expect(elements.some(node => node.textContent?.includes('2 short-window 429s'))).toBe(true);
+});
+
+test('a missing weekly history leaves short windows available and late reads cannot replace a new report', async () => {
+  const { ctx, node, responses, calls } = dashboard();
+  ctx.DAY = 86400000;
+  ctx.state.view = 'limits';
+  ctx.limitsData = { checkedAt: 60 * ctx.DAY, incomplete: true, results: [] };
+  const host = node('pace-body');
+  host.append = (...children) => host.children.push(...children);
+  vm.runInContext(readFileSync(new URL('./insight-views.js', import.meta.url), 'utf8'), ctx);
+  responses['short-history'] = { accounts: [] };
+  await ctx.loadPace();
+  expect(calls).toEqual([]);
+  node('pace').open = true;
+  await ctx.loadPace();
+  expect(host.children.some(c => c.text.includes('No short windows'))).toBe(true);
+  expect(calls.find(c => c.route === 'short-history').params.from).toBe(53 * ctx.DAY);
+  expect(calls.find(c => c.route === 'limit-history').params.from).toBe(4 * ctx.DAY);
+
+  const pending = deferred();
+  ctx.limitsData = { checkedAt: 61 * ctx.DAY, results: [] };
+  responses['short-history'] = pending.promise;
+  const late = ctx.loadPace();
+  ctx.limitsData = null;
+  host.replaceChildren('new session');
+  pending.resolve({ accounts: [] });
+  await late;
+  expect(host.children).toEqual(['new session']);
+});
+
+test('a single tab stop and arrow keys reach hourly traffic across days', () => {
+  const { ctx, node } = dashboard();
+  Object.assign(ctx, {
+    HOUR: 3600000, fmtInt: String, fmtStamp: String, fmtPct: n => (n * 100) + '%',
+    drawTrend() {}, tile() {}, tzMs: () => 0,
+    el(tag, attrs, ...children) {
+      return { tag, ...attrs, children, append(...items) { children.push(...items); },
+        focus() { this.onfocus(); } };
+    },
+  });
+  ctx.document.querySelector = () => ({ dataset: { heat: 'failed' } });
+  ctx.data = { params: { from: 0, to: 3600000 }, traffic: {
+    rows: [{ t: 0, day: 4, hour: 0, calls: 4, failed: 1, tokens: 100 }],
+  } };
+  for (const file of ['insights', 'insight-views']) {
+    vm.runInContext(readFileSync(new URL('./' + file + '.js', import.meta.url), 'utf8'), ctx);
+  }
+  ctx.renderTraffic();
+  const cells = node('heatmap').children[0].children.filter(c => c.tag === 'button');
+  expect(cells).toHaveLength(168);
+  expect(node('heat-note').textContent).toContain('Thu 00:00');
+  expect(node('heat-note').textContent).toContain('25%');
+  expect(cells.filter(c => c.tabindex === 0)).toHaveLength(1);
+  for (let i = 0; i < 3; i++) cells[i * 24].onkeydown({key:'ArrowDown', preventDefault() {}});
+  expect(node('heat-note').textContent).toContain('Thu 00:00, 4 calls, 100 tokens, 25% failed');
+});
+
+test('missing session IDs keep cost coverage without presenting unknown prices as free', () => {
+  const { ctx, node } = dashboard();
+  Object.assign(ctx, { fmtUSD: n => '$' + n, fmtInt: String, fmtCompact: String, fmtPct: String,
+    tile: (label, value) => ({ label, value }) });
+  vm.runInContext(readFileSync(new URL('./insight-views.js', import.meta.url), 'utf8'), ctx);
+  ctx.data.sessions = { total: 0, rows: [], calls: 2, unassigned: 2, cost_usd: 0, unpriced_tokens: 300 };
+  ctx.renderSessions();
+  expect(node('session-totals').children[3].value).toBe('Unpriced');
+  expect(node('session-detail').hidden).toBe(true);
+  ctx.data.sessions.cost_usd = 4;
+  ctx.renderSessions();
+  expect(node('session-totals').children[3].value).toBe('$4 (partial)');
+  expect(node('session-totals').children[2].value).toBe('–');
+});
+
+test('plan fees and API prices compare the same period and flag partial prices', () => {
+  const {ctx, node} = dashboard();
+  Object.assign(ctx, {
+    fmtUSD: v => '$' + v, fmtInt: String, fmtMult: v => v + '×',
+    tile: (label, value, note) => ({label, value, note}),
+  });
+  vm.runInContext(readFileSync(new URL('./insight-views.js', import.meta.url), 'utf8'), ctx);
+  const summary = { fees: 46, monthly: 200, accounts: 1, calls: 100, fee100: 46, apiValue: 92, leverage: 2, unpriced: 0 };
+  ctx.renderPlanSummary(summary);
+  const cards = node('plans-tiles').children;
+  expect(cards[0]).toMatchObject({label: 'Plan fees for this period', value: '$46'});
+  expect(cards[0].note).toContain('$200/month');
+  expect(cards[1]).toMatchObject({label: 'Same usage at API rates', value: '$92'});
+  expect(cards[2].value).toBe('2×');
+  ctx.renderPlanSummary({...summary, unpriced: 8});
+  expect(node('plans-tiles').children[2].value).toBe('At least 2×');
+  ctx.renderPlanSummary({...summary, unpriced: 8, apiValue: null, leverage: null});
+  expect(node('plans-tiles').children[1].value).toBe('Unpriced');
+  expect(node('plans-tiles').children[2].value).toBe('–');
+});
+
+test('quota comparisons count past weeks and distinguish zero matches from limited history', () => {
+  const {ctx} = dashboard();
+  vm.runInContext(readFileSync(new URL('./insight-views.js', import.meta.url), 'utf8'), ctx);
+  expect(ctx.weeklyComparison({exhausted:0, weeks:7})).toBe('0 of 7 weeks');
+  expect(ctx.weeklyComparison({exhausted:2, weeks:5})).toBe('2 of 5 weeks');
+  expect(ctx.weeklyComparison({exhausted:null, weeks:4})).toBe('Need 5 weeks, have 4');
 });

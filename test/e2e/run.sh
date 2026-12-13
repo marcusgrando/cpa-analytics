@@ -92,7 +92,7 @@ echo "sending two requests as codex_cli_rs/0.130.0"
 for _ in 1 2; do
   status=$(curl -sS -o "$WORK/response.json" -w '%{http_code}' "http://127.0.0.1:$CPA_PORT/v1/chat/completions" \
     -H "Authorization: Bearer $CLIENT_KEY" -H "Content-Type: application/json" \
-    -H "User-Agent: codex_cli_rs/0.130.0 (Linux; x86_64) e2e" \
+    -H "User-Agent: codex_cli_rs/0.130.0 (Linux; x86_64) e2e" -H "X-Session-ID: test-session" \
     -d '{"model":"stub-model","messages":[{"role":"user","content":"hi"}]}')
   [ "$status" = 200 ] || fail "proxied request returned $status: $(head -c 400 "$WORK/response.json")"
 done
@@ -118,6 +118,9 @@ for _ in $(seq 1 20); do
 done
 mgmt pricing | check "price table fetched through host.http.do" 'd["status"]["models"] >= 1'
 mgmt summary | check "cost priced from the table" 'd["totals"]["cost_usd"] > 0 and d["totals"]["cost_quality"]["unpriced_tokens"] == 0'
+mgmt sessions | check "session covers both calls" 'd["total"] == 1 and d["rows"][0]["calls"] == 2 and d["rows"][0]["context"] == [1200, 1200]'
+mgmt traffic | check "traffic counts upstream calls" 'sum(row["calls"] for row in d["rows"]) == 2'
+mgmt short-history | check "5-hour usage read from response headers" 'len(d["accounts"]) == 1 and d["accounts"][0]["points"][-1]["used"] == 25'
 mgmt limit-burn | check "weekly limit read from response headers" 'len(d["points"]) == 1 and d["points"][0]["weekly_pct"] == 2 and d["points"][0]["auth_index"] != ""'
 mgmt limit-history | check "weekly snapshots listed per account" 'len(d["accounts"]) == 1 and d["accounts"][0]["points"][-1]["weekly_pct"] == 12'
 mgmt "breakdown?by=account" | check "rows grouped by account" 'len(d["rows"]) == 1 and d["rows"][0]["key"] != ""'
@@ -131,9 +134,10 @@ for _ in $(seq 1 12); do
   sleep 0.5
 done
 mgmt health | check "quota poller can list credentials after startup" 'not d["quota_poller"].get("last_error")'
-for route in errors options summary limit-history; do
+for route in errors options summary limit-history short-history sessions traffic; do
   code=$(curl -sS -o /dev/null -w '%{http_code}' "$API/$route")
   [ "$code" = 401 ] || fail "$route without key returned $code"
+  mgmt "$route" > /dev/null || fail "$route unavailable with the management key"
   echo "ok   key required for $route"
 done
 curl -fsS "http://127.0.0.1:$CPA_PORT/v0/resource/plugins/cpa-analytics/dashboard" |

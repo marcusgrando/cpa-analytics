@@ -55,6 +55,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self.rfile.read(int(self.headers.get("Content-Length", 0)))
         self._send(COMPLETION, {
+            "X-Codex-Primary-Used-Percent": "25",
+            "X-Codex-Primary-Window-Minutes": "300",
+            "X-Codex-Primary-Reset-At": "3999900000",
             "X-Codex-Secondary-Used-Percent": str(10 + 2 * next(CALLS)),
             "X-Codex-Secondary-Window-Minutes": "10080",
             "X-Codex-Secondary-Reset-At": str(WEEKLY_RESET_AT),

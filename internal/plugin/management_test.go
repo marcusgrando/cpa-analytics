@@ -79,7 +79,7 @@ func TestManagementRegisterListsRoutes(t *testing.T) {
 		}
 		got[r.Path] = true
 	}
-	for _, name := range []string{"summary", "timeseries", "drift", "breakdown", "errors", "health", "pricing", "limit-burn", "limit-history", "limit-leftover", "plan-value", "plan-efficiency", "affinity", "options", "requests", "latency"} {
+	for _, name := range []string{"summary", "timeseries", "drift", "breakdown", "errors", "health", "pricing", "limit-burn", "limit-history", "short-history", "sessions", "traffic", "limit-leftover", "plan-value", "plan-efficiency", "affinity", "options", "requests", "latency"} {
 		if !got[apiBase+name] {
 			t.Errorf("missing route %s in %+v", name, reg.Routes)
 		}
@@ -255,7 +255,7 @@ func TestManagementSummaryReturnsJSON(t *testing.T) {
 func TestManagementRoutesAnswer(t *testing.T) {
 	p, _ := startPlugin(t)
 	insertRows(t, p, usageRow("a", time.Now().Add(-time.Hour)))
-	for _, route := range []string{"timeseries", "drift", "breakdown", "errors", "health", "pricing", "limit-burn", "limit-history", "limit-leftover", "plan-value", "plan-efficiency", "affinity", "requests", "latency"} {
+	for _, route := range []string{"timeseries", "drift", "breakdown", "errors", "health", "pricing", "limit-burn", "limit-history", "short-history", "sessions", "traffic", "limit-leftover", "plan-value", "plan-efficiency", "affinity", "requests", "latency"} {
 		resp := manage(t, p, "GET", route, nil)
 		if resp.StatusCode != 200 || !json.Valid(resp.Body) {
 			t.Errorf("%s: status %d body %s", route, resp.StatusCode, resp.Body)

@@ -11,21 +11,33 @@ import (
 	"github.com/marcusgrando/cpa-analytics/internal/pricing"
 )
 
+// CostMix holds the standard price of each workload with all input uncached.
+// Splitting by effort keeps a change in workload distinct from longer calls.
+type CostMix struct {
+	Model   string  `json:"model"`
+	Effort  string  `json:"effort"`
+	Records int64   `json:"records"`
+	Input   float64 `json:"input"`
+	Output  float64 `json:"output"`
+}
+
 // Totals sums every row in the range. Retries and split-billing records are
 // all counted, since each one consumed the tokens it reports.
 type Totals struct {
 	Tokens
 	CostUSD float64 `json:"cost_usd"`
 	// Records counts rows. Requests counts successful upstream calls (see callExpr).
-	Records         int64            `json:"records"`
-	Requests        int64            `json:"requests"`
-	Sessions        int64            `json:"sessions"`
-	Failed          int64            `json:"failed"`
-	ProcessedTokens int64            `json:"processed_tokens"`
-	CacheHitRate    float64          `json:"cache_hit_rate"`
-	CostQuality     CostQuality      `json:"cost_quality"`
-	CostByType      pricing.TypeCost `json:"cost_by_type"`
-	// CacheSavingsUSD is what the cache reads would have cost as uncached input.
+	Records            int64            `json:"records"`
+	Requests           int64            `json:"requests"`
+	Sessions           int64            `json:"sessions"`
+	Failed             int64            `json:"failed"`
+	ProcessedTokens    int64            `json:"processed_tokens"`
+	CacheHitRate       float64          `json:"cache_hit_rate"`
+	CostQuality        CostQuality      `json:"cost_quality"`
+	CostByType         pricing.TypeCost `json:"cost_by_type"`
+	Mix                []CostMix        `json:"mix"`
+	NetCacheSavingsUSD float64          `json:"net_cache_savings_usd"`
+	// CacheSavingsUSD preserves the read-only discount for existing consumers.
 	CacheSavingsUSD float64    `json:"cache_savings_usd"`
 	CostByTier      []TierCost `json:"cost_by_tier"`
 	// Session depth and per-request medians help separate "longer sessions"
@@ -79,12 +91,15 @@ func dataSince(db querier) (int64, error) {
 func Summary(db *sql.DB, f Filter, table *pricing.Table) (SummaryResult, error) {
 	var res SummaryResult
 	err := withReadTx(db, func(q querier) error {
-		rows, err := aggregate(q, f, table, "provider")
+		rows, err := aggregate(q, f, table, "provider", effortExpr)
 		if err != nil {
 			return err
 		}
 		byProvider := map[string]*ProviderShare{}
 		byTier := map[string]*TierCost{}
+		res.Totals.Mix = []CostMix{}
+		mixes := map[[2]string]int{}
+		prices := newPricer(table)
 		for _, r := range rows {
 			res.Totals.Tokens.add(r.tokens)
 			res.Totals.CostUSD += r.cost
@@ -92,6 +107,24 @@ func Summary(db *sql.DB, f Filter, table *pricing.Table) (SummaryResult, error) 
 			res.Totals.CostQuality.add(r.quality)
 			res.Totals.CostByType.Add(r.byType)
 			res.Totals.CacheSavingsUSD += r.cacheSavings
+			if r.price.ok {
+				rates := r.price.rates
+				res.Totals.NetCacheSavingsUSD += r.cacheSavings + float64(r.tokens.CacheWrite)*(rates.Input-rates.CacheWrite)
+				if std := prices.lookup(r.model, "", r.band); std.ok {
+					rates = std.rates
+				}
+				key := [2]string{r.model, r.keys[1]}
+				i, exists := mixes[key]
+				if !exists {
+					i = len(res.Totals.Mix)
+					mixes[key] = i
+					res.Totals.Mix = append(res.Totals.Mix, CostMix{Model: r.model, Effort: r.keys[1]})
+				}
+				m := &res.Totals.Mix[i]
+				m.Records += r.records
+				m.Input += float64(r.tokens.input()) * rates.Input
+				m.Output += float64(r.tokens.Output+r.tokens.Reasoning) * rates.Output
+			}
 			tc := byTier[r.tier]
 			if tc == nil {
 				tc = &TierCost{Tier: r.tier}

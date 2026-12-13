@@ -7,8 +7,8 @@
 <style>
 :root {
   color-scheme: light;
-  --page: #f4f5f7; --surface: #ffffff;
-  --ink: #1b1f26; --ink-2: #454c58; --muted: #646b77;
+  --page: #f4f6fa; --surface: #ffffff; --accent: #4754ce; --saving: #107d71;
+  --ink: #182237; --ink-2: #485875; --muted: #646b77;
   --grid: #e6e8ec; --axis: #c9cdd4; --border: rgba(27,31,38,0.12); --wash: rgba(27,31,38,0.05);
   --tone1: #1e2633; --tone2: #3f495b; --tone3: #626d81; --tone4: #8590a3; --tone5: #a9b2c1;
   --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
@@ -21,7 +21,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --page: #111316; --surface: #181a1e;
+    --page: #101216; --surface: #181a1e; --accent: #a3acff; --saving: #57c8b6;
     --ink: #eceef2; --ink-2: #b9bec8; --muted: #8d94a0;
     --grid: #2a2e35; --axis: #3d434d; --border: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.06);
     --tone1: #eceef2; --tone2: #c4cad4; --tone3: #9ba3b1; --tone4: #77808f; --tone5: #5a6372;
@@ -35,7 +35,7 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --page: #111316; --surface: #181a1e;
+  --page: #101216; --surface: #181a1e; --accent: #a3acff; --saving: #57c8b6;
   --ink: #eceef2; --ink-2: #b9bec8; --muted: #8d94a0;
   --grid: #2a2e35; --axis: #3d434d; --border: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.06);
   --tone1: #eceef2; --tone2: #c4cad4; --tone3: #9ba3b1; --tone4: #77808f; --tone5: #5a6372;
@@ -50,20 +50,24 @@
 [hidden] { display: none !important; }
 body {
   margin: 0; background: var(--page); color: var(--ink);
-  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
-.wrap { max-width: 1200px; margin: 0 auto; padding: 16px; }
+.wrap { max-width: 1376px; margin: auto; padding: 14px clamp(14px, 3vw, 42px) 42px; }
 /* Reserves vertical room for the management center's floating top-right toolbar. */
-header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 48px; margin-bottom: 16px; }
-h1 { font-size: 18px; font-weight: 600; margin: 0; }
-h2 { font-size: 15px; font-weight: 600; margin: 0; }
+header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 48px; margin-bottom: 10px; }
+h1 { display: flex; align-items: center; gap: 5px; font-size: 21px; letter-spacing: -.04em; margin: 0; }
+h1 span { font-weight: 480; }
+.brand { margin-right: 6px; color: var(--accent); }
+h2 { font-size: 17px; letter-spacing: -.025em; font-weight: 630; margin: 0; }
+h3 { font-size: 14px; margin: 16px 0 8px; }
 .health { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--ink-2); font-size: 12px; flex: 1; }
 .health .item { display: inline-flex; align-items: center; gap: 5px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
 /* Controls keep the body size even inside the 12px filter labels. */
 button, select, input {
-  font: inherit; font-size: 14px; color: var(--ink); background: var(--surface);
-  border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; min-height: 32px;
+  font: inherit; font-size: 13px; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 7px; padding: 6px 10px; min-height: 34px;
 }
 /* The native arrow sits against the border, so selects draw their own. */
 select {
@@ -75,43 +79,41 @@ select {
 button { cursor: pointer; }
 button:hover, select:hover { background-color: var(--wash); }
 button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .nav-bar {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: 8px 12px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--grid);
+  gap: 8px 12px; margin-bottom: 18px; border-bottom: 1px solid var(--border);
 }
-.nav-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nav-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 6px; }
 .inline-control { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); }
 .filters {
-  display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; margin-bottom: 12px;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px;
+  display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); align-items: end; gap: 10px 12px; margin-bottom: 18px;
 }
 .updated { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .filters label, .controls label { display: flex; flex-direction: column; font-size: 12px; color: var(--ink-2); gap: 2px; }
-.filters input { width: 9em; }
-.grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; min-width: 0; }
-details.card { margin: 0; }
+.filters :is(label,select,input) { min-width: 0; width: 100%; text-overflow: ellipsis; }
+.grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: clamp(16px,2vw,26px); min-width: 0; }
+details.card { margin: 0; padding-block: 16px; }
 details.card > summary { color: var(--ink); }
 details.card > summary h2 { display: inline; }
 details.card[open] > summary { margin-bottom: 8px; }
 .card-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 12px; margin-bottom: 12px; }
 .sub { color: var(--ink-2); font-size: 13px; margin: 2px 0 0; max-width: 75ch; }
 .controls { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: end; }
-.seg { display: inline-flex; gap: 0; }
-.seg button { border-radius: 0; margin-left: -1px; }
-.seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
-.seg button:last-child { border-radius: 0 6px 6px 0; }
-.hero-label { color: var(--ink-2); font-size: 12px; }
-.hero-value { font-size: 48px; font-weight: 600; line-height: 1.1; }
+.seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--wash); border-radius: 9px; }
+.seg button { background: transparent; color: var(--ink-2); border: 0; min-height: 28px; padding: 4px 10px; font-weight: 500; }
+.seg button:hover { color: var(--ink); background: var(--wash); }
+.seg button[aria-pressed="true"] { color: var(--ink); background: var(--surface); box-shadow: 0 1px 3px #0f173325; }
+.hero-value { font-size: clamp(36px,3.6vw,52px); letter-spacing: -.055em; font-weight: 635; line-height: 1.22; overflow-wrap: anywhere; }
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; margin: 16px 0 20px; }
 @media (min-width: 720px) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.tile { display: flex; flex-direction: column; }
-.tile .label { color: var(--ink-2); font-size: 12px; }
-.tile .value { font-size: 22px; font-weight: 600; }
+.tile { display: flex; flex-direction: column; min-width: 0; }
+.tile .label, .hero-label { color: var(--ink-2); font-size: 13px; font-weight: 500; }
+.tile .value { font-size: 24px; letter-spacing: -.035em; font-weight: 620; overflow-wrap: anywhere; }
 .tile .note { color: var(--muted); font-size: 12px; }
 .tile .spark { margin-top: auto; padding-top: 6px; }
-.hero-spark { max-width: 320px; margin-top: 6px; }
+.hero-spark { margin: 14px 0 24px; }
 .spark-plot { position: relative; }
 .spark-plot svg { display: block; width: 100%; overflow: visible; }
 .spark-dot { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: var(--ink); transform: translate(-50%, -50%); pointer-events: none; }
@@ -135,8 +137,8 @@ details.card[open] > summary { margin-bottom: 8px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .key-rect { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .key-line { width: 14px; height: 2px; border-radius: 1px; display: inline-block; }
-.segbar { display: flex; gap: 2px; height: 20px; margin: 6px 0; }
-.segbar div { border-radius: 4px; min-width: 2px; }
+.segbar { display: flex; gap: 2px; height: 10px; margin: 10px 0; }
+.segbar div { border-radius: 2px; min-width: 2px; }
 .table-wrap { overflow-x: auto; }
 #breakdown .seg { flex-wrap: wrap; max-width: 100%; }
 #breakdown-table :is(th, td) { padding-inline: 5px; }
@@ -155,7 +157,7 @@ details.card[open] > summary { margin-bottom: 8px; }
   .filters label, .filters select, .controls, .controls label, .controls select { min-width: 0; max-width: 100%; }
 }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
-th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; font-variant-numeric: tabular-nums; }
 th { color: var(--ink-2); font-weight: 600; font-size: 12px; }
 th:first-child, td:first-child { text-align: left; }
 td button.link { border: 0; background: none; padding: 0; min-height: 0; color: var(--ink); text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px; }
@@ -248,7 +250,7 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
 #plans .analysis-head button { font-size: 12px; }
 #plans .analysis-head .seg { max-width: 100%; }
 #plans-tiles { font-variant-numeric: tabular-nums; margin-bottom: 8px; }
-.plan-focus { padding: 14px; border: 1px solid var(--grid); background: var(--wash); border-radius: 8px; margin: 12px 0; }
+.plan-focus { padding: 18px; border-left: 3px solid var(--accent); background: var(--tint); border-radius: 4px 10px 10px 4px; margin: 14px 0; }
 .plan-focus .tiles { margin: 10px 0; }
 .plan-focus .tile .value { font-size: 17px; }
 .plan-focus h3 { overflow-wrap: anywhere; }
@@ -312,12 +314,13 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
   .grid.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
+/* dashboard.css */
 </style>
 </head>
 <body>
 <div class="wrap">
   <header class="top">
-    <h1>CPA analytics</h1>
+    <h1><svg class="brand" width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="currentColor"/><path d="M7 21V14M12.3 21V8M17.7 21V12M23 21V6" stroke="var(--surface)" stroke-linecap="round" stroke-width="2.7"/></svg>CPA <span>Analytics</span></h1>
     <div id="health" class="health" role="status" aria-live="polite"></div>
   </header>
 
@@ -335,13 +338,14 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
     <nav class="nav-bar" aria-label="View">
       <div class="seg" role="group" aria-label="View">
         <button type="button" data-view="usage" aria-pressed="true">Usage</button>
+        <button type="button" data-view="sessions" aria-pressed="false">Sessions</button>
         <button type="button" data-view="limits" aria-pressed="false">Limits</button>
         <button type="button" data-view="plans" aria-pressed="false">Plans</button>
         <button type="button" data-view="requests" aria-pressed="false">Requests</button>
       </div>
       <div class="nav-actions">
         <span id="updated" class="updated" aria-live="off"></span>
-        <label class="inline-control usage-only">Auto refresh
+        <label class="inline-control refreshable">Auto refresh
           <select id="auto-refresh">
             <option value="60" selected>Every 60 s</option>
             <option value="0">Off</option>
@@ -380,14 +384,36 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
       <label>API key hash <input id="f-apikey" inputmode="text" maxlength="12" placeholder="any"></label>
     </div>
 
+    <section id="sessions" class="card sessions-only" hidden aria-labelledby="sessions-title">
+      <div class="card-head">
+        <div>
+          <h2 id="sessions-title">Session costs</h2>
+          <p class="sub">A session groups related calls. Select one to see its usage at API rates.</p>
+        </div>
+      </div>
+      <p class="section-status notice" role="status" hidden></p>
+      <div class="section-content">
+        <div id="session-totals" class="tiles"></div>
+        <p id="session-note" class="sub"></p>
+        <div class="session-layout">
+          <div id="session-list" class="table-wrap"></div>
+          <aside id="session-detail"></aside>
+        </div>
+      </div>
+    </section>
+
     <section id="limits" class="card limits-only" hidden aria-labelledby="limits-title">
       <div class="card-head">
         <div>
           <h2 id="limits-title">Subscription limits</h2>
-          <p class="sub">Multiple accounts pool into the top bar, weighted by plan, with each account shown below against its own limit. The vertical tick marks an even pace.</p>
+          <p class="sub">The top bar combines accounts. Past the mark, you’re using quota faster than an even pace.</p>
         </div>
       </div>
       <p id="limits-status" class="notice" role="status"></p>
+      <details id="pace" class="inset">
+        <summary>Weekly outlook and 5-hour history</summary>
+        <div id="pace-body" aria-live="polite"></div>
+      </details>
       <div id="limits-body"></div>
     </section>
 
@@ -395,7 +421,7 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
       <div class="card-head">
         <div>
           <h2 id="plans-title">Subscription plans</h2>
-          <p class="sub">API value includes traffic after early resets and account switches. Fees use monthly plan prices and exclude extra usage charges.</p>
+          <p class="sub">Compare paid plans with the same usage at API prices. Fees exclude extras.</p>
         </div>
         <div class="controls">
           <label>Period
@@ -408,8 +434,8 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
           </label>
           <label>Rank comparison by
             <select id="plans-sort">
-              <option value="recordedUSD" selected>Recorded API value / account</option>
-              <option value="realized">Recorded API value / $1</option>
+              <option value="recordedUSD" selected>API cost per account</option>
+              <option value="realized">API cost per $1 of plan fees</option>
               <option value="cost100">Fee / 100 successful calls</option>
               <option value="potential">Estimated weekly API value / $1</option>
               <option value="cycleUSD">Estimated weekly API value / account</option>
@@ -445,9 +471,9 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
           <div class="analysis-head">
             <h3 id="plans-chart-title"></h3>
             <div class="seg" role="group" aria-label="Value metric">
-              <button type="button" data-plan-metric="recordedUSD" aria-pressed="true">API / account</button>
-              <button type="button" data-plan-metric="realized" aria-pressed="false">API / $1</button>
-              <button type="button" data-plan-metric="cost100" aria-pressed="false">Fee / 100 calls</button>
+              <button type="button" data-plan-metric="recordedUSD" aria-pressed="true">Per account</button>
+              <button type="button" data-plan-metric="realized" aria-pressed="false">Per $1 in fees</button>
+              <button type="button" data-plan-metric="cost100" aria-pressed="false">Per 100 calls</button>
             </div>
           </div>
         <p id="plans-chart-basis" class="sub"></p>
@@ -462,21 +488,21 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
               <button type="button" data-plan-capacity="cost" aria-pressed="false">API value</button>
             </div>
           </div>
-          <p class="sub">Select a row for its history. Estimates assume the same mix of work. Usage outside CPA can move the quota.</p>
+          <p class="sub">Select a plan or account for its history. Estimates assume similar usage.</p>
           <div id="plans-capacity"></div>
         </div>
         <div id="plans-efficiency" hidden>
           <div class="analysis-head">
-            <h3>Cost and latency by model and reasoning effort</h3>
+            <h3>Cost and response time by model</h3>
             <div class="seg" role="group" aria-label="Latency percentile">
-              <button type="button" data-plan-latency="median" aria-pressed="true">Median</button>
-              <button type="button" data-plan-latency="p90" aria-pressed="false">p90</button>
+              <button type="button" data-plan-latency="median" aria-pressed="true">Typical (median)</button>
+              <button type="button" data-plan-latency="p90" aria-pressed="false">90% finish within (p90)</button>
             </div>
           </div>
-          <p class="sub">Lower left means faster and cheaper at API prices. Each point covers successful calls across accounts. A task can take several calls.</p>
+          <p class="sub">Lower left means faster and cheaper at API prices. One task can take several calls.</p>
           <div id="plans-models"></div>
         </div>
-        <div class="plan-section"><h3 id="plans-429-title">Quota reported on HTTP 429 calls</h3></div>
+        <div class="plan-section"><h3 id="plans-429-title">Calls blocked by the provider (HTTP 429)</h3></div>
         <div id="plans-429" class="plan-bars" role="group" aria-labelledby="plans-429-title"></div>
         <div class="plan-section"><h3>Plan comparison</h3></div>
         <div id="plans-table" class="table-wrap" style="margin-top:14px"></div>
@@ -491,7 +517,7 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
       <div class="card-head">
         <div>
           <h2 id="requests-title">Requests</h2>
-          <p class="sub">One row per upstream call. Select a row for its details. Request and response content is never stored.</p>
+          <p class="sub">One row per provider call. Select it for details. CPA Analytics never stores message content.</p>
         </div>
         <div class="controls">
           <div class="seg" role="group" aria-label="Sort by">
@@ -521,33 +547,82 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
     </section>
 
     <div class="grid usage-only">
-      <section id="totals" class="card" aria-labelledby="totals-title">
-        <h2 id="totals-title" class="sr-only">Totals</h2>
-        <div class="hero-label">Cost, API estimate</div>
-        <div id="t-cost" class="hero-value">-</div>
-        <div id="t-cost-change" class="hero-label"></div>
-        <div id="t-drivers" class="notice" hidden></div>
-        <p id="cost-warning" class="notice" role="status" hidden></p>
-        <p id="account-warning" class="notice" role="status" hidden></p>
-        <div id="t-cost-trend" class="spark hero-spark"></div>
+      <div id="overview" class="card">
+        <section id="totals" aria-labelledby="totals-title">
+          <h2 id="totals-title" class="sr-only">Totals</h2>
+          <div class="hero-label">What this would cost at API rates</div>
+          <div id="t-cost" class="hero-value">-</div>
+          <div id="t-cost-change" class="hero-label"></div>
+          <p id="cost-warning" class="notice" role="status" hidden></p>
+          <p id="account-warning" class="notice" role="status" hidden></p>
+          <div id="t-cost-trend" class="spark hero-spark"></div>
+          <div class="hero-label">Share by provider</div>
+          <div id="t-providers"></div>
+        </section>
+        <section id="daily" aria-labelledby="daily-title">
+          <div class="card-head">
+            <div>
+              <h2 id="daily-title">Usage over time</h2>
+              <p id="daily-sub" class="sub"></p>
+            </div>
+            <div class="seg" role="group" aria-label="Measure">
+              <button type="button" data-daily="cost" aria-pressed="true">API cost</button>
+              <button type="button" data-daily="tokens" aria-pressed="false">Tokens</button>
+            </div>
+          </div>
+          <div id="daily-chart" class="chart"></div>
+          <div id="daily-legend" class="legend"></div>
+          <details><summary>Table</summary><div id="daily-table" class="table-wrap"></div></details>
+        </section>
+
         <div id="t-tiles" class="tiles"></div>
-        <div class="hero-label">Cost share by provider</div>
-        <div id="t-providers"></div>
-        <div class="split">
-          <div>
-            <div class="hero-label">Cost by token type</div>
-            <div id="t-types"></div>
+        <details id="composition" class="inset">
+          <summary>Tokens, cache and service tiers</summary>
+          <p class="sub">Tokens measure input and output. A cache lets the model reuse saved input. Service tiers set the price for different processing speeds.</p>
+          <div class="split">
+            <div>
+              <div class="hero-label">Cost by token type</div>
+              <div id="t-types"></div>
+            </div>
+            <div>
+              <div class="hero-label">Tokens by token type</div>
+              <div id="t-token-types"></div>
+            </div>
+            <div>
+              <div class="split-head"><span class="hero-label">Cost by service tier</span><span id="t-tier-note" class="hero-label"></span></div>
+              <div id="t-tiers"></div>
+            </div>
           </div>
-          <div>
-            <div class="hero-label">Tokens by token type</div>
-            <div id="t-token-types"></div>
-          </div>
-          <div>
-            <div class="split-head"><span class="hero-label">Cost by service tier</span><span id="t-tier-note" class="hero-label"></span></div>
-            <div id="t-tiers"></div>
-          </div>
+        </details>
+      </div>
+
+      <section id="change" class="card" hidden>
+        <div class="card-head">
+          <h2>What changed the API estimate?</h2>
+          <span id="t-bridge-total"></span>
         </div>
+        <div id="t-bridge"></div>
+        <details>
+          <summary>How we calculate this</summary>
+          <p class="notice">Each bar changes one factor in order. Retries and split charges can add records to a call. The order affects each estimate.</p>
+          <div id="t-drivers" class="notice" hidden></div>
+        </details>
       </section>
+
+      <details id="activity" class="card">
+        <summary><h2>Traffic by day and hour</h2></summary>
+        <p class="section-status notice" role="status" hidden></p>
+        <div class="section-content">
+          <div id="traffic-rates" class="tiles"></div>
+          <div class="seg" aria-label="Traffic measure" role="group">
+            <button type="button" data-heat="calls" aria-pressed="true">Calls</button>
+            <button type="button" data-heat="tokens" aria-pressed="false">Tokens</button>
+            <button type="button" data-heat="failed" aria-pressed="false">Failure rate</button>
+          </div>
+          <div class="table-wrap" id="heatmap"></div>
+          <p class="notice" id="heat-note"></p>
+        </div>
+      </details>
 
       <section id="model-detail" class="card" hidden aria-labelledby="md-title">
         <h2 id="md-title">Model detail</h2>
@@ -566,7 +641,7 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
             <label>Group by
               <select id="drift-group">
                 <option value="response_model">Reported model</option>
-                <option value="client">Client (harness)</option>
+                <option value="client">Client app</option>
                 <option value="client_version">Client version</option>
                 <option value="reasoning_effort">Reasoning effort</option>
               </select>
@@ -596,21 +671,21 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
         <p class="section-status notice" role="status" hidden></p>
         <div class="section-content">
           <div class="controls drift-options">
-            <label>Scale <select id="drift-scale"><option value="absolute">Absolute</option><option value="change">Change from first bucket</option></select></label>
-            <label>Sample <select id="drift-sample"><option value="5">5+ calls per bucket</option><option value="1">All measured buckets</option></select></label>
+            <label>Scale <select id="drift-scale"><option value="absolute">Absolute</option><option value="change">Change since start</option></select></label>
+            <label>Sample <select id="drift-sample"><option value="5">5+ calls per interval</option><option value="1">All intervals</option></select></label>
           </div>
           <div id="drift-summary" class="drift-summary"></div>
           <div id="drift-chart" class="chart"></div>
           <div id="drift-legend" class="legend"></div>
           <p id="drift-note" class="notice"></p>
           <details id="drift-changes" hidden><summary id="drift-changes-summary"></summary><ul id="drift-markers" class="markers"></ul></details>
-          <details><summary>All buckets in absolute values</summary><div id="drift-table" class="table-wrap"></div></details>
+          <details><summary>Values by interval</summary><div id="drift-table" class="table-wrap"></div></details>
         </div>
       </section>
 
       <details id="latency" class="card" aria-labelledby="latency-title">
         <summary><h2 id="latency-title">Latency</h2></summary>
-        <p class="sub">Farther right means a longer wait for the first token. Higher means a longer call overall. Dashed lines mark p95 on each log scale.</p>
+        <p class="sub">Right means a longer wait for output. Higher means a longer call. Each dashed line shows the time 95% of calls stayed within.</p>
         <p class="section-status notice" role="status" hidden></p>
         <div class="section-content">
           <div id="latency-chart" class="chart"></div>
@@ -619,21 +694,6 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
         </div>
       </details>
 
-      <section id="daily" class="card" aria-labelledby="daily-title">
-        <div class="card-head">
-          <div>
-            <h2 id="daily-title">Usage over time</h2>
-            <p id="daily-sub" class="sub"></p>
-          </div>
-          <div class="seg" role="group" aria-label="Measure">
-            <button type="button" data-daily="cost" aria-pressed="true">Cost</button>
-            <button type="button" data-daily="tokens" aria-pressed="false">Tokens</button>
-          </div>
-        </div>
-        <div id="daily-chart" class="chart"></div>
-        <div id="daily-legend" class="legend"></div>
-        <details><summary>Table</summary><div id="daily-table" class="table-wrap"></div></details>
-      </section>
 
       <section id="breakdown" class="card" aria-labelledby="breakdown-title">
         <div class="card-head">
@@ -660,8 +720,8 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
       </section>
 
       <section id="burn" class="card" aria-labelledby="burn-title">
-        <h2 id="burn-title">Value of the weekly limit</h2>
-        <p class="sub">API-priced cost per 1% of weekly quota per day for Claude, Codex and Antigravity (by quota group). Compare days with a similar model and token mix. Model, client and API key filters do not apply.</p>
+        <h2 id="burn-title">What 1% of weekly quota buys</h2>
+        <p class="sub">Higher means more usage at API prices per 1% of quota. Compare similar workloads. Model, client and key filters don’t apply.</p>
         <p class="section-status notice" role="status" hidden></p>
         <div class="section-content">
           <div id="burn-chart" class="chart"></div>
@@ -673,7 +733,7 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
 
       <details id="leftover" class="card" aria-labelledby="leftover-title">
         <summary><h2 id="leftover-title">Quota left at reset</h2></summary>
-        <p class="sub">Weekly limit left unused when each cycle ended, priced at that cycle's cost per 1%. Unused quota does not carry over. Early means a new cycle began before the reset. Covers Claude, Codex and Antigravity. Model, client and API key filters do not apply.</p>
+        <p class="sub">Unused quota expires at reset. Values use that week’s API prices per 1%. Model, client and key filters don’t apply.</p>
         <p class="section-status notice" role="status" hidden></p>
         <div class="section-content">
           <p id="leftover-total" class="hero-label"></p>
@@ -682,8 +742,8 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
       </details>
 
       <details id="affinity" class="card" aria-labelledby="affinity-title">
-        <summary><h2 id="affinity-title">Account affinity</h2></summary>
-        <p class="sub">The prompt cache lives on the account, so a session that moves to another account writes its cache again. Counts session and model pairs with two or more calls.</p>
+        <summary><h2 id="affinity-title">Account switches</h2></summary>
+        <p class="sub">Switching accounts can require saving the same input again. Counts sessions with at least two calls to the same model.</p>
         <p class="section-status notice" role="status" hidden></p>
         <div class="section-content">
           <div id="affinity-table" class="table-wrap"></div>
@@ -692,7 +752,7 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
 
       <details id="quality" class="card" aria-labelledby="quality-title">
         <summary><h2 id="quality-title">Cost quality</h2></summary>
-        <p class="sub">Where each token's price came from. Unpriced tokens count as $0.</p>
+        <p class="sub">Where each token's price came from. The estimate excludes tokens without a price.</p>
         <p class="section-status notice" role="status" hidden></p>
         <div class="section-content">
           <div id="q-bar"></div>
@@ -715,6 +775,8 @@ body.hide-emails .acct-email { filter: blur(5px); user-select: none; }
 /* scatter.js */
 /* drift.js */
 /* plans.js */
+/* insights.js */
+/* insight-views.js */
 </script>
 <script>
 'use strict';
@@ -744,7 +806,7 @@ const initialState = () => ({
   period: '7d', provider: '', model: '', client: '', account: '', apiKey: '',
   view: 'usage', dailyMode: 'cost', driftGroup: 'response_model', driftMetric: 'input', driftStat: 'median', driftScale: 'absolute', driftMinimum: 5, driftSelection: new Set(), by: 'model',
   reqSort: 'recent', reqOutcome: 'all', reqOffset: 0,
-  weeklyRange: 'week', weeklyFocus: '',
+  weeklyRange: 'week', weeklyFocus: '', sessionFocus: '', extraQuota: 50,
   plansView: 'value', plansFocus: '', quotaFocus: '', plansCapacity: 'calls', plansLatency: 'median', plansModel: '',
   plansGroup: 'plan', plansSort: 'recordedUSD', plansUnit: 'realized',
 });
@@ -999,7 +1061,7 @@ function niceStep(max, count) {
 // minStep keeps count axes on whole numbers. right leaves room for labels at
 // the end of lines.
 function frame(container, xs, maxY, fmtY, fmtX, minStep = 0, right = 8, minY = 0, height = 240) {
-  const width = Math.max(280, container.clientWidth);
+  const width = Math.max(260, container.clientWidth);
   const span = maxY - minY;
   const step = span > 0 ? Math.max(minStep, niceStep(span, 4)) : 1;
   const bottom = Math.floor(minY / step) * step;
@@ -1106,7 +1168,16 @@ function segmentedBar(container, parts, fmtValue) {
     bar.append(block);
   }
   const keys = el('div', { class: 'legend' });
-  legend(keys, parts.filter((p) => p.value > 0).map((p) => ({ color: p.color, label: `${p.label} ${fmtValue(p.value)} (${fmtPct(p.value / total)})${p.note ? ', ' + p.note : ''}` })));
+  const visible = parts.filter(p => p.value > 0);
+  if (container.id === 't-providers') {
+    keys.className = 'provider-list';
+    keys.replaceChildren(...visible.map(p => el('div', { class: 'provider-row' },
+      el('span', { class: 'key-rect', style: 'background:' + p.color }),
+      el('span', {}, p.label, el('small', { text: p.note })),
+      el('strong', { text: fmtValue(p.value) }), el('span', { text: fmtPct(p.value / total) }))));
+  } else {
+    legend(keys, visible.map(p => ({ color: p.color, label: `${p.label} ${fmtValue(p.value)} (${fmtPct(p.value / total)})${p.note ? ', ' + p.note : ''}` })));
+  }
   container.replaceChildren(bar, keys);
 }
 
@@ -1132,7 +1203,7 @@ function drawTrend(container, trend, label) {
   const line = sparkline(trend.values, SPARK_HEIGHT, 3);
   if (!line) { container.replaceChildren(); return; }
   const svg = svgEl('svg', { viewBox: `0 0 100 ${SPARK_HEIGHT}`, preserveAspectRatio: 'none', height: SPARK_HEIGHT, 'aria-hidden': 'true' });
-  svg.append(svgEl('path', { d: line.d, fill: 'none', 'stroke-width': 1.5, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke', style: 'stroke:var(--tone4)' }));
+  svg.append(svgEl('path', { d: line.d, fill: 'none', 'stroke-width': 1.5, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke', style: 'stroke:var(--spark-color, var(--tone4))' }));
   const cursor = el('span', { class: 'spark-cursor' });
   const hovered = el('span', { class: 'spark-dot' });
   cursor.hidden = hovered.hidden = true;
@@ -1177,7 +1248,10 @@ function renderTotals() {
   const perRequest = (x) => (x.requests > 0 ? x.cost_usd / x.requests : 0);
   document.getElementById('t-cost').textContent = fmtUSD(t.cost_usd);
   const costChange = change(() => relativeChange(t.cost_usd, prev.cost_usd));
-  document.getElementById('t-cost-change').textContent = costChange ? costChange + ' vs the previous ' + periodName() : '';
+  const changeLabel = document.getElementById('t-cost-change');
+  changeLabel.replaceChildren();
+  if (costChange) changeLabel.append(el('strong', { text: costChange }), ' vs the previous ' + periodName());
+  renderBridge(t, prev);
   const drivers = prev ? changeDrivers(t, prev) : [];
   const driversNode = document.getElementById('t-drivers');
   driversNode.hidden = !drivers.length;
@@ -1193,20 +1267,22 @@ function renderTotals() {
     : '';
   document.getElementById('t-tiles').replaceChildren(
     tile('Requests', fmtCompact(t.requests), '', change(() => relativeChange(t.requests, prev.requests)), trend((b) => b.requests || 0, fmtCompact)),
-    tile('Sessions', fmtCompact(t.sessions), sessionNote, change(() => relativeChange(t.sessions, prev.sessions))),
+    tile('Unique session IDs', fmtCompact(t.sessions), sessionNote, change(() => relativeChange(t.sessions, prev.sessions))),
     tile('Cost per request', t.requests > 0 ? fmtUSD(perRequest(t)) : '-', '', change(() => (t.requests > 0 ? relativeChange(perRequest(t), perRequest(prev)) : null)),
       trend((b) => (b.requests > 0 ? b.cost_usd / b.requests : null), fmtUSD)),
     tile('Processed tokens', fmtCompact(t.processed_tokens), perActiveBucket(t.processed_tokens),
       change(() => relativeChange(t.processed_tokens, prev.processed_tokens)), trend((b) => (b.records ? totalTokens(b) : 0), fmtCompact)),
-    tile('Cache hit rate', fmtPct(t.cache_hit_rate), '', change(() => (t.processed_tokens > 0 && prev.processed_tokens > 0 ? pointChange(t.cache_hit_rate, prev.cache_hit_rate) : null)), trend(cacheHitOf, fmtPct)),
-    tile('Cache savings', fmtUSD(t.cache_savings_usd), 'vs uncached input', change(() => relativeChange(t.cache_savings_usd, prev.cache_savings_usd))),
+    tile('Input reused from cache', fmtPct(t.cache_hit_rate), '', change(() => (t.processed_tokens > 0 && prev.processed_tokens > 0 ? pointChange(t.cache_hit_rate, prev.cache_hit_rate) : null)), trend(cacheHitOf, fmtPct)),
+    tile('Cache savings at API rates', t.cost_quality.unpriced_tokens ? 'Partial' : signedUSD(t.net_cache_savings_usd),
+      fmtUSD(t.cache_savings_usd) + ' saved on reads, ' + signedUSD(t.net_cache_savings_usd - t.cache_savings_usd) + ' on writes',
+      change(() => !t.cost_quality.unpriced_tokens && !prev.cost_quality.unpriced_tokens ? signedUSD(t.net_cache_savings_usd - prev.net_cache_savings_usd) : null)),
     tile('Output incl. reasoning', fmtCompact(t.output + t.reasoning), '', change(() => relativeChange(t.output + t.reasoning, prev.output + prev.reasoning)),
       trend((b) => (b.output || 0) + (b.reasoning || 0), fmtCompact)),
     tile('Failed records', fmtCompact(t.failed), '', null, trend((b) => b.failed || 0, fmtCompact)),
   );
   segmentedBar(document.getElementById('t-providers'),
     data.summary.providers.map((p) => ({
-      label: p.provider || 'unknown', value: p.cost_usd, color: colorFor('provider', p.provider),
+      label: displayProviderName(p.provider), value: p.cost_usd, color: colorFor('provider', p.provider),
       note: [fmtCompact(p.tokens) + ' tokens', fmtCompact(p.sessions) + ' sessions'].join(', '),
     })), fmtUSD);
   const types = t.cost_by_type;
@@ -1266,6 +1342,7 @@ function renderDaily() {
   const xs = buckets(size);
   const value = (p) => (state.dailyMode === 'cost' ? p.cost_usd : totalTokens(p));
   const fmtY = state.dailyMode === 'cost' ? fmtUSD : fmtCompact;
+  const name = key => key ? displayProviderName(key) : 'Unknown';
   const totalsByKey = new Map();
   for (const p of series.points) totalsByKey.set(p.key, (totalsByKey.get(p.key) || 0) + value(p));
   const keys = [...totalsByKey.keys()].sort((a, b) => (totalsByKey.get(b) - totalsByKey.get(a)) || a.localeCompare(b));
@@ -1287,13 +1364,13 @@ function renderDaily() {
     const lead = stackAt(peak).reduce((a, b) => value(a.p) >= value(b.p) ? a : b);
     const amount = fmtY(maxY) + (state.dailyMode === 'tokens' ? ' tokens' : '');
     const prep = size === DAY ? 'on' : 'at';
-    subtitle.textContent = `Peak ${unit} ${prep} ${fmtLabel(peak)} was ${amount}. Led by ${lead.key || 'unknown'} (${fmtY(value(lead.p))}).`;
+    subtitle.textContent = `Peak ${unit} ${prep} ${fmtLabel(peak)} was ${amount}. Led by ${name(lead.key)} (${fmtY(value(lead.p))}).`;
   } else {
     subtitle.textContent = `Recorded ${unit} is zero throughout this period.`;
   }
   const g = frame(container, xs, maxY, fmtY, fmtX, state.dailyMode === 'cost' ? 0 : 1);
   g.svg.setAttribute('aria-label', 'Usage per ' + series.bucket + ' stacked by provider');
-  const barW = Math.min(24, Math.max(2, g.band * 0.6));
+  const barW = Math.min(46, Math.max(2, g.band * 0.67));
   xs.forEach((t, i) => {
     let base = 0;
     const stack = stackAt(t).filter((e) => value(e.p) > 0);
@@ -1315,29 +1392,29 @@ function renderDaily() {
     const stack = stackAt(xs[i]);
     const total = stack.reduce((s, e) => s + value(e.p), 0);
     const title = fmtLabel(xs[i]) + ', total ' + fmtY(total);
-    return { title, label: title, rows: [...stack].reverse().map((e) => ({ color: colorFor('provider', e.key), value: fmtY(value(e.p)), label: e.key || 'unknown' })) };
+    return { title, label: title, rows: [...stack].reverse().map((e) => ({ color: colorFor('provider', e.key), value: fmtY(value(e.p)), label: name(e.key) })) };
   });
   legend(document.getElementById('daily-legend'), keys.map((k) => ({
     color: colorFor('provider', k),
-    label: (k || 'unknown') + ' ' + fmtY(totalsByKey.get(k)) + (state.dailyMode === 'tokens' ? ' tokens' : ''),
+    label: name(k) + ' ' + fmtY(totalsByKey.get(k)) + (state.dailyMode === 'tokens' ? ' tokens' : ''),
   })), 'rect');
   document.getElementById('daily-table').replaceChildren(table(
     ['Bucket', 'Provider', 'Records', 'Tokens', 'Cost'],
-    series.points.map((p) => [fmtLabel(p.t), p.key || 'unknown', fmtInt(p.records), fmtInt(totalTokens(p)), fmtUSD(p.cost_usd)]),
+    series.points.map((p) => [fmtLabel(p.t), name(p.key), fmtInt(p.records), fmtInt(totalTokens(p)), fmtUSD(p.cost_usd)]),
   ));
 }
 
 const MARKER_KINDS = { client_version: 'client version', response_model: 'reported model', reasoning_effort: 'reasoning effort' };
 const DRIFT_CADENCE = { day: 'Daily', hour: 'Hourly', minute: 'Per minute' };
 const DRIFT_MEASURE_NOTE = {
-  input: 'Total prompt context per call, including cached input.',
+  input: 'Input tokens per call, including reused text.',
   uncached_input: 'Fresh input tokens per call, excluding cache reads and writes.',
   cache_read: 'Input tokens served from cache per call.',
   cache_write: 'New context written to cache per call.',
   output: 'Visible output tokens per call, excluding reasoning.',
   reasoning: 'Reasoning tokens per call.',
   output_total: 'Combined visible output and reasoning tokens per call.',
-  cost_usd: 'Estimated API cost per call. Unpriced tokens count as $0.',
+  cost_usd: 'Estimated API cost per call. Estimates exclude unpriced tokens.',
   cache_hit_rate: 'Share of input tokens served from cache.',
   latency_ms: 'Total duration of successful calls.',
   ttft_ms: 'Time to first token on streamed calls.',
@@ -1377,8 +1454,8 @@ function renderDrift() {
   const sub = document.getElementById('drift-sub');
   document.getElementById('drift-stat').hidden = isRate;
   const cadence = DRIFT_CADENCE[bucket] || 'Daily';
-  const statNote = isRate ? 'share of input tokens read from cache' : state.driftStat === 'median' ? 'median of measured calls' : 'p90 of measured calls';
-  sub.textContent = DRIFT_MEASURE_NOTE[state.driftMetric] + ' ' + cadence + ' ' + statNote + '.';
+  const statNote = state.driftStat === 'median' ? cadence + ' median (typical call).' : cadence + ' p90. 90% of calls fall at or below this value.';
+  sub.textContent = DRIFT_MEASURE_NOTE[state.driftMetric] + (isRate ? '' : ' ' + statNote);
   const isTime = state.driftMetric === 'latency_ms' || state.driftMetric === 'ttft_ms';
   const fmtY = isRate ? fmtPct : isTime ? fmtSeconds : isCost ? fmtUSD : isSpeed ? (v) => fmtInt(v) + ' tok/s' : fmtCompact;
   const xs = buckets(size);
@@ -1465,7 +1542,7 @@ function renderDrift() {
   if (!values.length) {
     const message = !drift.points.length ? 'No successful calls in this range.'
       : !ranked.length && state.driftMinimum === 1 ? 'No calls reported this measure. Choose another measure or widen the period.'
-      : !ranked.length ? 'No bucket meets the sample for this measure. Include all measured buckets or widen the period.'
+      : !ranked.length ? 'Too few calls. Select All intervals or a longer period.'
       : 'The first bucket is zero. Select Absolute to see these values.';
     container.replaceChildren(el('div', { class: 'empty', text: message }));
     return;
@@ -1795,7 +1872,7 @@ function renderCostWarning() {
   const tokens = data.summary.totals.cost_quality.unpriced_tokens;
   const warning = document.getElementById('cost-warning');
   warning.hidden = tokens === 0;
-  warning.textContent = tokens > 0 ? fmtCompact(tokens) + ' tokens have no price and count as $0. Expand Cost quality for details.' : '';
+  warning.textContent = tokens > 0 ? fmtCompact(tokens) + ' tokens have no price. Estimates exclude them. Expand Cost quality for details.' : '';
 }
 
 function renderQuality() {
@@ -2059,7 +2136,7 @@ async function loadLimits(current) {
     const partial = results.length < readable.length;
     const failed = results.filter((r) => r.error).length;
     limitsData = { checkedAt, results, statusOnly, disabled: creds.files.length - active.length,
-      history, historyAt, incomplete: partial || waiting || Boolean(historyError) };
+      history, historyAt, pending: partial || waiting, incomplete: partial || waiting || Boolean(historyError) };
     document.getElementById('key-form').hidden = true;
     document.getElementById('app').hidden = false;
     status.textContent = waiting ? 'Loading weekly history…' : historyError;
@@ -2067,6 +2144,7 @@ async function loadLimits(current) {
       : failed ? `${failed} of ${readable.length} accounts unavailable`
       : 'Live limits checked at ' + new Date(checkedAt).toLocaleTimeString() + ', every 5 min';
     renderLimits();
+    if (document.getElementById('pace').open) loadPace();
   };
 
   const finished = [];
@@ -2699,10 +2777,10 @@ async function loadPlanPanel() {
   const report = plansData;
   if (!report || report.checking) return;
   const view = state.plansView;
-  const routes = view === 'quota' ? ['limit-leftover', 'limit-history']
+  const routes = view === 'quota' ? ['limit-leftover', 'limit-history', 'plan-efficiency']
     : view === 'efficiency' ? ['plan-efficiency'] : [];
-  await Promise.all(routes.map(async route => {
-    if (report.extra[route]) return;
+  await mapLimit(routes, 2, async route => {
+    if (report !== plansData || state.view !== 'plans' || report.extra[route]) return;
     const part = {};
     report.extra[route] = part;
     try {
@@ -2721,8 +2799,8 @@ async function loadPlanPanel() {
       if (error instanceof AuthError) { showLoadError(error); return; }
       part.error = error.message;
     }
-    if (plansData === report && state.view === 'plans' && state.plansView === view) renderPlanPanel();
-  }));
+    if (plansData === report && state.view === 'plans' && (state.plansView === view || route === 'plan-efficiency')) renderPlanPanel();
+  });
 }
 
 const fmtPoints = x => x.toLocaleString(undefined, { maximumFractionDigits: 3 });
@@ -2797,14 +2875,7 @@ function renderPlans() {
     quotaByParent.get(parentKey).push(qr);
   }
 
-  const summary = planSummary(wholeAccountRows);
-  document.getElementById('plans-tiles').replaceChildren(
-    tile('Monthly subscriptions', fmtUSD(summary.monthly), fmtInt(summary.accounts) + (summary.accounts === 1 ? ' paid account' : ' paid accounts')),
-    tile('Usage on paid subscriptions', summary.apiValue === null ? 'Unpriced' : fmtUSD(summary.apiValue),
-      summary.unpriced ? fmtInt(summary.unpriced) + ' unpriced tokens' : 'At API prices'),
-    tile('Value per subscription dollar', fmtMult(summary.leverage), fmtUSD(summary.fees) + ' in prorated fees'),
-    tile('Fee per 100 successful calls', summary.fee100 === null ? '–' : fmtUSD(summary.fee100), fmtInt(summary.calls) + ' calls on paid plans'),
-  );
+  renderPlanSummary(planSummary(wholeAccountRows));
 
   const notes = [];
   if (clamped) notes.push(`Recording covers ${effectiveDays.toFixed(1)} days of this range, so realized subscription cost is scaled to match.`);
@@ -2817,9 +2888,9 @@ function renderPlans() {
 
   const tokenBasis = unit === 'pct' ? 'per weekly quota point' : unit === 'potential' ? 'per subscription dollar at full weekly quota' : 'per subscription dollar in the period';
   const dollarTitles = {
-    recordedUSD: 'Recorded API value per account',
+    recordedUSD: 'Estimated API cost per account',
     cost100: 'Subscription fee per 100 successful calls',
-    realized: 'Recorded API value per subscription dollar',
+    realized: 'API cost per $1 in plan fees',
     potential: 'Estimated API value per subscription dollar at 100 weekly quota points',
     cycleUSD: 'Estimated API value per account at 100 weekly quota points',
   };
@@ -2834,9 +2905,9 @@ function renderPlans() {
     : projected
     ? 'Uses recorded tokens between weekly quota readings. A full cycle assumes the same mix of models and tokens. Short-window limits can restrict when that quota is usable.'
     : state.plansSort === 'realized'
-      ? 'Uses all traffic recorded in this period per subscription. A return of 10× means $10 at API rates per $1 of subscription cost, prorated to the period.'
+      ? 'At 10×, each $1 in plan fees covered usage worth $10 at API rates.'
       : state.plansSort === 'recordedUSD'
-        ? 'Uses all traffic recorded in this period, averaged per account at API list prices.'
+        ? 'Average per account, including idle accounts.'
         : 'Uses all tokens recorded in this period per $1 of subscription cost, prorated to the period.';
   const chartEl = document.getElementById('plans-chart');
   const barRows = ranked.filter(r => score(r) !== null);
@@ -3051,7 +3122,7 @@ function renderPlans() {
 }
 
 function planRowName(row) {
-  const name = row.provider + ' ' + row.plan;
+  const name = displayProviderName(row.provider) + ' ' + row.plan;
   return el('span', {}, el('span', { class: 'dot', style: 'margin-right:6px;background:' + colorFor('provider', row.provider) }),
     row.name ? emailNode(row.name) : name,
     row.name ? ' (' + name + ')' : '',
@@ -3134,13 +3205,20 @@ function renderPlanCapacity() {
   const cycles = planPartStatus(host, 'limit-leftover', 'Completed cycles');
   const history = planPartStatus(host, 'limit-history', 'Quota history');
   const calls = state.plansCapacity === 'calls';
-  const limits = new Map(groupPlanRateLimits(val.rate_limits || [], quotaRows).map(r => [r.row, r.windows]));
+  const accounts = quotaRows.flatMap(row => row.accounts || [row]);
+  const limits = new Map(groupPlanRateLimits(val.rate_limits || [], accounts).map(r => [r.row, r.windows]));
+  const hits = account => {
+    const windows = limits.get(account);
+    return (windows?.session || 0) + (windows?.both || 0);
+  };
   const entries = quotaRows.filter(row => !row.isApiKey).map(row => {
     const cap = planCapacity(row, cycles?.cycles || []);
-    const windows = limits.get(row);
-    const short = (windows?.session || 0) + (windows?.both || 0);
+    const members = row.accounts || [row];
+    const short = members.reduce((sum, account) => sum + hits(account), 0);
+    const spare = Array.isArray(val.rate_limits) ? members.filter(account =>
+      cycleStats(cap.ended.filter(c => c.auth_index === account.authIndex), hits(account)).spare) : [];
     const full = calls ? cap.calls : row.potential?.fullCycleUSD ?? null;
-    return { row, cap, short, full };
+    return { row, cap, short, full, spare };
   }).sort((a, b) => (b.full ?? -1) - (a.full ?? -1));
   if (!entries.length) {
     host.append(el('p', { class: 'empty', text: 'No subscriptions in this period.' }));
@@ -3159,7 +3237,8 @@ function renderPlanCapacity() {
           b.closest('tr').classList.toggle('selected', b === choose);
         }
         renderPlanHistory(detail, entry, history);
-      } }, planRowName(row));
+      } }, planRowName(row), entry.spare.length ? el('span', { class: 'plan-sub insight-note',
+        text: '25%+ unused on ' + fmtInt(entry.spare.length) + (entry.spare.length === 1 ? ' account' : ' accounts') }) : null);
     const usage = cap.used === null ? '–' : el('span', { class: 'plan-ratio' },
       el('span', { class: 'plan-bar-track' }, el('span', { class: 'plan-bar-fill', style: `display:block;width:${cap.used}%;background:${colorFor('provider', row.provider)}` })),
       fmtShare(cap.used));
@@ -3175,10 +3254,10 @@ function renderPlanCapacity() {
       Array.isArray(val.rate_limits) ? fmtInt(short) : '–'];
   });
   const grid = table([state.plansGroup === 'account' ? 'Account' : 'Plan', 'Avg. quota used', 'Cycles',
-    calls ? 'Est. calls / cycle' : 'Est. API / cycle', calls ? 'Calls at 100%' : 'API at 100%', 'Measured sample', 'Short-window 429s'], rows);
+    calls ? 'Est. calls / cycle' : 'Est. API / cycle', calls ? 'Calls at 100%' : 'API at 100%', 'Measured sample', 'Short-term blocks'], rows);
   grid.tBodies[0].rows[entries.indexOf(selected)].classList.add('selected');
   host.append(el('div', { class: 'table-wrap plan-analysis-table' }, grid),
-    el('p', { class: 'plan-note', text: 'Average use takes the last reading of each completed cycle, including early resets. A dash means too few readings. Short-window counts include calls where both limits were full.' }), detail);
+    el('p', { class: 'plan-note', text: 'Averages use the last reading before each reset. A dash means too little data.' }), detail);
   renderPlanHistory(detail, selected, history);
 }
 
@@ -3193,6 +3272,7 @@ function renderPlanHistory(detail, entry, history) {
       'At this usage mix, a full weekly quota would cover about ' + fmtUSD(row.potential.fullCycleUSD) + ' at API rates'
       + (mult === null ? '' : ', ' + fmtMult(mult) + ' the ' + (row.group ? 'shared ' : '') + 'weekly fee') + ' per account.' }));
   }
+  renderScenarios(detail, entry);
   if (!history) return;
   const accounts = row.accounts || [row];
   const readings = (history.accounts || []).filter(a => normProvider(a.provider) === row.provider &&
@@ -3437,7 +3517,7 @@ function renderPlanRateLimits(observations, groups) {
   const windowName = (key, provider, fallback) => (key === 'session' && ['claude', 'codex', 'antigravity'].includes(provider) ? '5-hour window full' : fallback);
   const series = groupPlanRateLimits(observations, groups);
   const max = Math.max(1, ...series.map(r => r.total));
-  chart.replaceChildren(el('p', { class: 'sub', text: 'Each upstream call counts once. Claude, Codex and Antigravity use a 5-hour short window. Antigravity readings come from the nearest polled quota snapshot. A 429 can occur before either quota is full, and accounts CPA skips produce no 429.' }));
+  chart.replaceChildren(el('p', { class: 'sub', text: 'Each bar counts rejected calls. A provider can block a call even when quota remains.' }));
   for (const r of series) {
     const shown = windows.filter(([key]) => r.windows[key]);
     const rowLabel = label(r.row);
@@ -3580,7 +3660,7 @@ function renderRequests() {
     wrap.replaceChildren(el('div', { class: 'empty', text: res.total ? 'No calls on this page.' : 'No calls in this range.' }));
     return;
   }
-  const headers = ['Time', 'Model', 'Client', 'Account', 'Input', 'Output', 'Cost', 'Latency', 'Status'];
+  const headers = ['Time', 'Model', 'Client', 'Account', 'Input', 'Output', 'API cost', 'Time', 'Status'];
   const body = el('tbody');
   for (const c of res.calls) {
     const cells = [
@@ -3616,7 +3696,7 @@ let loadingView;
 let healthLoaded = false;
 
 function loadHealthIfNeeded(current) {
-  if (healthLoaded && state.view === 'requests') return Promise.resolve();
+  if (healthLoaded && (state.view === 'requests' || state.view === 'sessions')) return Promise.resolve();
   return api('health').then(
     (h) => { if (current()) { healthLoaded = true; renderHealth(h); } },
     (err) => { if (current()) showLoadError(err); },
@@ -3712,7 +3792,7 @@ function refresh(quiet, reuse = false) {
         if (!current()) return;
         if (state.view === 'limits') await loadLimits(current);
         else if (state.view === 'plans') await loadPlans(current, isQuiet);
-        else if (state.view === 'requests') await loadRequests(current, reuseRange, isQuiet);
+        else if (state.view === 'requests' || state.view === 'sessions') await loadRequests(current, reuseRange, isQuiet);
         else await loadUsage(current, reuseRange, isQuiet);
       }, isQuiet);
     } while (refreshPending);
@@ -3729,12 +3809,14 @@ function sectionState(section, message = '', busy = false) {
   status.hidden = !message;
 }
 
-const DETAIL_SECTIONS = ['latency', 'leftover', 'affinity', 'quality'];
+const DETAIL_SECTIONS = ['activity', 'latency', 'leftover', 'affinity', 'quality'];
 
 function detailJob(section) {
   const p = data.params;
   const range = { from: p.from, to: p.to, tz: p.tz };
   switch (section) {
+    case 'activity': return { section, ready: () => Boolean(data.traffic),
+      load: () => api('traffic', p), apply: (v) => { data.traffic = v; renderTraffic(); } };
     case 'leftover': return { section, ready: () => Boolean(data.leftover),
       load: () => api('limit-leftover', { ...range, provider: p.provider, account: p.account }),
       apply: (v) => { data.leftover = v; renderLeftover(); } };
@@ -3747,7 +3829,7 @@ function detailJob(section) {
   }
 }
 
-// loadRequests powers the Requests tab. Quiet live ticks fetch only the
+// Sessions and Requests share filters and metadata. Quiet live ticks fetch only the
 // current page of calls without flashing a loading state, while keeping
 // filter options and credential names cached across ticks.
 async function loadRequests(current, reuse, quiet) {
@@ -3756,31 +3838,34 @@ async function loadRequests(current, reuse, quiet) {
   const prior = (reuse || quiet) && data.period === period && data.params?.tz === p.tz ? data : null;
   if (reuse && prior) Object.assign(p, { from: prior.params.from, to: prior.params.to, tz: prior.params.tz });
   const range = { from: p.from, to: p.to, tz: p.tz };
-  if (!quiet && !data.requests) sectionState('requests', 'Loading…', true);
+  const sessions = state.view === 'sessions';
+  const view = state.view;
+  const render = sessions ? renderSessions : renderRequests;
+  if (!quiet || !data[view]) sectionState(view, 'Loading…', true);
   try {
     const health = loadHealthIfNeeded(current);
-    const req = await api('requests', { ...p, sort: state.reqSort, outcome: state.reqOutcome, offset: state.reqOffset, limit: REQUESTS_PAGE });
+    const req = sessions ? await api('sessions', p) : await api('requests', { ...p, sort: state.reqSort, outcome: state.reqOutcome, offset: state.reqOffset, limit: REQUESTS_PAGE });
     if (!current()) return;
-    data = { ...data, requests: req, params: p, period, options: prior?.options, credentials: data.credentials };
+    data = { [view]: req, params: p, period, options: prior?.options, credentials: data.credentials };
     document.getElementById('key-form').hidden = true;
     document.getElementById('app').hidden = false;
-    sectionState('requests');
-    renderRequests();
+    sectionState(view);
+    render();
     if (data.options) renderOptions(data.options);
-    const live = typeof reqRefreshSeconds === 'function' ? reqRefreshSeconds() : 0;
+    const live = sessions ? 0 : reqRefreshSeconds();
     document.getElementById('updated').textContent = 'Through ' + new Date(p.to).toLocaleTimeString() + (live > 0 ? `, every ${live} s` : '');
     const jobs = [];
     if (!data.options) jobs.push({ load: () => api('options', range), apply: (v) => { data.options = v; renderOptions(v); } });
     if (!quiet && !data.credentials) jobs.push({ load: () => management('/v8/management/credentials').then((c) => c.files || []), apply: (files) => {
       data.credentials = files;
       if (data.options) renderOptions(data.options);
-      if (data.requests) renderRequests();
+      render();
     } });
     if (jobs.length) await mapLimit(jobs, 2, (job) => runUsageJob(job, current));
     await health;
   } catch (err) {
     if (!current()) return;
-    if (!quiet && !data.requests) sectionState('requests', 'Could not load. Refresh to retry.');
+    if (!quiet || !data[view]) sectionState(view, 'Could not load. Refresh to retry.');
     throw err;
   }
 }
@@ -4055,7 +4140,9 @@ function showView(view) {
   document.getElementById('updated').textContent = '';
   try { sessionStorage.setItem(VIEW_STORE, view); } catch (_) { /* storage blocked: applies to this page only */ }
   pressed('.nav-bar', 'data-view', view);
-  for (const node of document.querySelectorAll('.data-only')) node.hidden = view !== 'usage' && view !== 'requests';
+  for (const node of document.querySelectorAll('.data-only')) node.hidden = !['usage', 'requests', 'sessions'].includes(view);
+  for (const node of document.querySelectorAll('.refreshable')) node.hidden = view !== 'usage' && view !== 'sessions';
+  for (const node of document.querySelectorAll('.sessions-only')) node.hidden = view !== 'sessions';
   for (const node of document.querySelectorAll('.usage-only')) node.hidden = view !== 'usage';
   for (const node of document.querySelectorAll('.limits-only')) node.hidden = view !== 'limits';
   for (const node of document.querySelectorAll('.plans-only')) node.hidden = view !== 'plans';
@@ -4131,6 +4218,11 @@ function wireDashboard() {
     try { sessionStorage.setItem(REQ_REFRESH_STORE, e.target.value); } catch (_) { /* storage blocked: applies to this page only */ }
     scheduleAutoRefresh();
   });
+  document.getElementById('pace').addEventListener('toggle', loadPace);
+  document.querySelectorAll('[data-heat]').forEach(b => b.addEventListener('click', () => {
+    pressed('#activity', 'data-heat', b.dataset.heat);
+    renderTraffic();
+  }));
   document.getElementById('f-period').addEventListener('change', (e) => { state.period = e.target.value; refreshFilters(); });
   for (const name of ['provider', 'model', 'client', 'account']) {
     document.getElementById('f-' + name).addEventListener('change', (e) => { state[name] = e.target.value; refreshFilters(); });
@@ -4228,7 +4320,7 @@ restoreEmailPrivacy();
 restoreAutoRefresh();
 try {
   const savedView = sessionStorage.getItem(VIEW_STORE);
-  if (savedView === 'limits' || savedView === 'plans' || savedView === 'requests') showView(savedView);
+  if (savedView === 'limits' || savedView === 'plans' || savedView === 'requests' || savedView === 'sessions') showView(savedView);
 } catch (_) { /* storage blocked: start on usage */ }
 managementKey = storedKey() || managementCenterKey();
 if (managementKey) refresh(); else showKeyForm('');

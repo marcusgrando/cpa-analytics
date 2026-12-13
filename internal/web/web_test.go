@@ -472,7 +472,7 @@ func TestIndexChartsTotalsPerBucket(t *testing.T) {
 		`<div id="t-cost-trend" class="spark hero-spark"></div>`,
 		"tile('Requests', fmtCompact(t.requests), '', change(() => relativeChange(t.requests, prev.requests)), trend((b) => b.requests || 0, fmtCompact))",
 		"tile('Failed records', fmtCompact(t.failed), '', null, trend((b) => b.failed || 0, fmtCompact))",
-		"tile('Cache hit rate', fmtPct(t.cache_hit_rate), '', change(() => (t.processed_tokens > 0 && prev.processed_tokens > 0 ? pointChange(t.cache_hit_rate, prev.cache_hit_rate) : null)), trend(cacheHitOf, fmtPct))",
+		"tile('Input reused from cache', fmtPct(t.cache_hit_rate), '', change(() => (t.processed_tokens > 0 && prev.processed_tokens > 0 ? pointChange(t.cache_hit_rate, prev.cache_hit_rate) : null)), trend(cacheHitOf, fmtPct))",
 		"sumBuckets(data.daily.points, xs)",
 	} {
 		if !strings.Contains(page, want) {
@@ -524,7 +524,7 @@ func TestIndexOffersShortPeriodsAndCleanDriftGroups(t *testing.T) {
 		`<option value="6h">Last 6 hours</option>`,
 		`<option value="24h">Last 24 hours</option>`,
 		`<option value="7d" selected>Last 7 days</option>`,
-		`<option value="client">Client (harness)</option>`,
+		`<option value="client">Client app</option>`,
 		`const wantKind = group === 'client' ? 'client_version' : group;`,
 	} {
 		if !strings.Contains(page, want) {
@@ -548,7 +548,7 @@ func TestIndexListsRequests(t *testing.T) {
 		`<button id="refresh-now" type="button">Refresh</button>`,
 		"api('requests', { ...p, sort: state.reqSort, outcome: state.reqOutcome, offset: state.reqOffset, limit: REQUESTS_PAGE })",
 		"row.setAttribute('aria-expanded', String(open))",
-		"const DETAIL_SECTIONS = ['latency', 'leftover', 'affinity', 'quality'];",
+		"const DETAIL_SECTIONS = ['activity', 'latency', 'leftover', 'affinity', 'quality'];",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
@@ -644,6 +644,28 @@ func TestPlansKeepsComparisonAndQuotaDiagnostics(t *testing.T) {
 			if !strings.Contains(body, `value="`+k+`"`) {
 				t.Errorf("%s missing %s", id, k)
 			}
+		}
+	}
+}
+
+func TestIndexLinksAnalysisViews(t *testing.T) {
+	page := string(Index())
+	for _, want := range []string{`data-view="sessions"`, `id="activity"`, `id="pace"`, `id="t-bridge"`, `id="overview"`, `net_cache_savings_usd`, `function renderSessions()`, `function costBridge(`, `function renderScenarios(`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+}
+
+func TestIndexExplainsPricesAndLimitsAtThePointOfUse(t *testing.T) {
+	page := string(Index())
+	for _, want := range []string{
+		"What this would cost at API rates", "Plan fees for this period", "Same usage at API rates",
+		"Would hit limit", "Estimated by reset", "Simulated reset", "Calls blocked by the provider (HTTP 429)",
+		"How we calculate this", "90% of calls", "95% of calls",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("missing dashboard label %q", want)
 		}
 	}
 }

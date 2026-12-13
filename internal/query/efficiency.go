@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/marcusgrando/cpa-analytics/internal/pricing"
 )
@@ -12,6 +13,7 @@ import (
 type EfficiencyRow struct {
 	Provider       string  `json:"provider"`
 	Model          string  `json:"model"`
+	Group          string  `json:"group,omitempty"`
 	Effort         string  `json:"effort"`
 	Requests       int     `json:"requests"`
 	CostUSD        float64 `json:"cost_usd"`
@@ -45,6 +47,9 @@ func PlanEfficiency(db *sql.DB, f Filter, table *pricing.Table) (EfficiencyResul
 				return EfficiencyResult{}, fmt.Errorf("plan efficiency group: %w", err)
 			}
 			s = &sample{row: EfficiencyRow{Provider: keys[0], Model: keys[1], Effort: keys[2]}}
+			if strings.EqualFold(s.row.Provider, "antigravity") {
+				s.row.Group, _ = antigravityModelGroup(s.row.Model)
+			}
 			byKey[call.key] = s
 		}
 		s.row.Requests++

@@ -83,33 +83,45 @@ http://<cpa-host>:<port>/v0/resource/plugins/cpa-analytics/dashboard
 
 The page itself holds no data. It reads every number from the management routes below with your management key. Inside the management center it reuses the key the center stored, when you enabled "remember password". Otherwise it asks for the key and keeps it in `sessionStorage` for that tab only.
 
-The dashboard has four views in the navigation bar: **Usage**, **Limits**, **Plans**, and **Requests**.
+The dashboard has five views. **Usage**, **Sessions** and **Requests** share the period and filters. **Limits** reads live quota. **Plans** compares subscriptions over its own period.
 
-The Usage view reloads its data every 60 seconds while the tab is visible. **Auto refresh** turns it off for that tab. Limits and Plans refresh every 5 minutes. Requests polls every 3 seconds by default (configurable or off). Switching tabs cancels pending browser requests. **Change key** clears displayed data, filters, and session price overrides.
+Usage and Sessions reload every 60 seconds while the tab is visible. **Auto refresh** turns it off for that tab. Limits and Plans refresh every 5 minutes. Requests polls every 3 seconds by default (configurable or off). Switching tabs cancels pending browser requests. **Change key** clears displayed data, filters, and session price overrides.
 
-The totals show how each figure changed against the previous period of the same length, once the plugin has recorded through that whole period.
+**Usage** shows estimated API cost, each provider's share and the time series together. Net cache savings subtract the extra cost of cache writes from the read discount at the applicable tier and context price. A negative result means the writes cost more than the reads saved. Expand **Tokens, cache and service tiers** for details.
 
-The drift chart shows how a typical call (median) or a call at the 90th percentile changes over time. It opens on input tokens including cache for the five busiest reported models with qualifying data. Each point needs five measured calls by default. Choose **All measured buckets** to see smaller samples. **Change from first bucket** compares each group with its own first qualifying bucket. Cache hit rate uses percentage points. The largest changes show both endpoint dates, values and call counts. Select a change to isolate its series, then use the legend to add groups. Group by client to see when each client version first appeared.
+**What changed the API estimate?** compares adjacent periods of equal length when the previous period is fully recorded. Each bar changes one factor in order, starting with successful call count and billing records per call, then the model and reasoning effort mix, input and output per record, cache and service tier. The order affects each amount. Together they add up to the estimated cost change before rounding. Both periods need successful calls and complete pricing.
+
+**Traffic by day and hour** groups attempts, tokens and failure rates by weekday and hour at your current UTC offset. Calls and tokens per minute use the entire selected period, including idle minutes. A failed call counts once even if it has several billing records.
+
+The drift chart shows how a typical call (median) or a call at the 90th percentile changes over time. It opens on input tokens including cache for the five busiest reported models with qualifying data. Each point needs five measured calls by default. Choose **All intervals** to see smaller samples. **Change since start** compares each group with its own first qualifying bucket. Cache hit rate uses percentage points. The largest changes show both endpoint dates, values and call counts. Select a change to isolate its series, then use the legend to add groups. Group by client to see when each client version first appeared.
 
 The same chart plots median or p90 latency, time to first token, API cost, and output tokens/s per request. Time to first token covers streamed calls only, since CPA reports none for the others.
 
-**Value of the weekly limit** plots, per day and account (and per Antigravity quota group: `Gemini` and `Claude and GPT`), the API-priced cost of each 1% of the account's weekly limit. For the same kind of work, a drop means the provider tightened the limit. Days on which an account moved less than 1% of its week are left out.
+**What 1% of weekly quota buys** plots, per day and account (and per Antigravity quota group: `Gemini` and `Claude and GPT`), the API-priced cost of each 1% of the account's weekly limit. A drop means the same share of quota covered less API value. The workload and provider limits can both affect it. Days on which an account moved less than 1% of its week are left out.
 
 **Latency** (expandable in Usage) plots time to first token against total latency on log scales for up to 3,000 evenly sampled streamed calls, with p95 lines across all streamed calls.
 
 **Quota left at reset** lists each weekly cycle that ended in the range, per account (and per Antigravity quota group): how much of the limit was left unused and what that part is worth at the cycle's own cost per 1%. A cycle ends early when a new one starts before the reset, as when a banked Codex reset is redeemed.
 
-**Account affinity** shows, per provider, how many sessions moved to another account and how much cache was written again after the move. CPA keeps a session and model on one account because the prompt cache belongs to that account, so a high share here means paying for cache writes twice.
+**Account switches** shows, per provider, how many sessions moved to another account and how much cache was written again after the move. CPA keeps a session and model on one account because the prompt cache belongs to that account, so a high share here means paying for cache writes twice.
 
 The breakdown table groups by **Provider**, **Model**, **Client**, **User-Agent**, **Day**, **API key**, **Reasoning effort**, **Account**, or **Failed records** (`errors`). Clicking a provider, model, client, account, or API key filters the view.
 
 A request is one successful upstream call: one per HTTP request, and one per turn on a Responses WebSocket connection. Failed attempts count in totals and cost but not in the per-request medians.
 
-**Plans** compares subscriptions over 24 hours, 7 days, 30 days or 90 days. All three views keep the plan and account rankings, token breakdown, monthly price editor and HTTP 429 chart. The summary includes paid accounts only. The dashboard prorates each monthly fee over the recorded part of the period, using an average month of 365.25 / 12 days.
+**Sessions** ranks the 50 sessions with the highest direct API cost. The ranking separates a session ID by provider and client key hash. Usage counts distinct IDs across providers. Calls missing an ID or key count toward total spend and reduce coverage. The top ten share uses total spend, including those calls, and requires complete pricing.
 
-- **Value** opens with recorded API value per account, including idle accounts in the average. Select a bar to see the trend and cache hit rate. **API / $1** shows what the same usage would cost at API rates for each dollar in subscription fees. **Fee / 100 calls** divides prorated fees by successful upstream calls and multiplies by 100. A task can take several calls. Each Antigravity account pays one fee across both quota groups.
+Select a session to see elapsed time, failures, peak input including cache, and the cost of direct children with the same provider and key. Each child keeps its own row. Long sessions show the peak per block of calls, up to 48 points. Switches count changes of account between successful calls to the same model within the filters. Cache writes on the switching call are observed writes. The plugin cannot tell which content was written again.
+
+**Plans** compares subscriptions over 24 hours, 7 days, 30 days or 90 days. All three views keep the plan and account rankings, token breakdown, monthly price editor and HTTP 429 chart. The summary compares the fees for paid accounts with the estimated API cost of the same usage over the same period. The monthly total appears below the period fee. The dashboard prorates each monthly fee over the recorded part of the period, using an average month of 365.25 / 12 days.
+
+- **Value** opens with recorded API value per account, including idle accounts in the average. Select a bar to see the trend and cache hit rate. **Per $1 in fees** shows what the same usage would cost at API rates for each dollar in subscription fees. **Per 100 calls** divides prorated fees by successful upstream calls and multiplies by 100. A task can take several calls. Each Antigravity account pays one fee across both quota groups.
 - **Weekly quota** estimates calls or API value at 100 weekly quota points from usage between readings in the same cycle. The estimate per completed cycle scales that figure by the average final quota reading. Outside usage and short limits can affect both figures. Select a row to see readings, early resets and intervals with short-window 429s. Antigravity shows `Gemini` and `Claude and GPT` separately under the shared subscription.
 - **Model efficiency** plots API cost per 100 successful calls against median or p90 latency across accounts. Select a point or model to compare reasoning efforts. Groups with unpriced tokens stay in the table and out of the plot. The workload can differ between groups.
+
+In **Weekly quota**, expand **Capacity by completed cycle** for each cycle's estimated calls and API value at full quota. Accounts with at least 25% left at the last three scheduled resets are highlighted only if each last reading was within 24 hours of reset and CPA recorded no short-window HTTP 429s during the selected period.
+
+The model scenario divides estimated weekly API value by the observed average price of a successful call for that provider, quota group, model and effort. Choose 25%, 50%, 75% or 100% extra quota to simulate one early reset. The default is an illustrative 50%. This never redeems a reset. Model limits, short windows and usage outside CPA can all reduce actual capacity.
 
 Weekly history, completed cycles and model comparisons load when you open the corresponding view. If a query fails, the other results remain available.
 
@@ -120,6 +132,8 @@ The recorded chart identifies early weekly resets and the API value served betwe
 **Weekly limits** shows Claude, Codex and each Antigravity quota group on one chart. Select a subscription to isolate it. Choose **1 h** or **24 h** to see small changes. The vertical scale adapts to the visible values. Hollow dots mark saved readings. Steps hold the last value until another reading or a reset. The filled dot shows the live check. The legend shows the last change and the time of the last saved reading.
 
 Claude and Codex readings come from response headers. The plugin polls Antigravity every five minutes. The chart uses the last reading from each account in each 15-minute interval, so a successful refresh can leave the line unchanged. Use outside CPA can affect the next reading.
+
+**Weekly outlook and 5-hour history** shows quota points used per hour over 1, 3, 6 and 24 hours within the current cycle. The median needs at least three comparable completed weeks from the last 56 days. **Would hit limit** needs five. It counts how many weeks would use up today's remaining quota if you repeated the usage recorded after this point in each week. The short-window bars show sampled peaks over seven days. A projection needs at least one hour of readings in the current window and a recent reading.
 
 **Week** shows the past seven days. A dashed line projects the next seven days only when every account in the pool has a full 24-hour baseline in its current cycle. Each account continues at its own rate until it reaches the limit or resets. If the history request fails, the page labels the last available history and pauses forecasts. Live checks can still succeed.
 
@@ -134,7 +148,9 @@ All routes are `GET`, need the management key (`Authorization: Bearer <key>`), a
 | Route | Extra parameters |
 |---|---|
 | `/v0/management/cpa-analytics/options` | distinct providers, models, clients and accounts in the period |
-| `/v0/management/cpa-analytics/summary` | |
+| `/v0/management/cpa-analytics/summary` | includes the read discount in `cache_savings_usd`, net savings in `net_cache_savings_usd` and standard uncached costs by model and effort in `mix` |
+| `/v0/management/cpa-analytics/sessions` | shared filters, top 50 by direct API cost and totals across the selection |
+| `/v0/management/cpa-analytics/traffic` | shared filters, hourly calls, failures and tokens |
 | `/v0/management/cpa-analytics/timeseries` | `bucket=day\|hour\|minute`, `group=provider\|model\|client` |
 | `/v0/management/cpa-analytics/drift` | `group=response_model\|client\|client_version\|reasoning_effort`, `bucket=day\|hour\|minute` |
 | `/v0/management/cpa-analytics/breakdown` | `by=provider\|model\|client\|user_agent\|day\|api_key\|reasoning_effort\|account` |
@@ -143,6 +159,7 @@ All routes are `GET`, need the management key (`Authorization: Bearer <key>`), a
 | `/v0/management/cpa-analytics/limit-burn` | only `from`, `to`, `tz`, `provider` and `account`. `model`, `client` and `api_key` are rejected. |
 | `/v0/management/cpa-analytics/limit-leftover` | same as `limit-burn` |
 | `/v0/management/cpa-analytics/limit-history` | same as `limit-burn` |
+| `/v0/management/cpa-analytics/short-history` | same as `limit-burn`, returns short-window readings with time, use and reset |
 | `/v0/management/cpa-analytics/plan-value` | same as `limit-burn` |
 | `/v0/management/cpa-analytics/plan-efficiency` | shared filters, groups successful calls by provider, reported model and reasoning effort |
 | `/v0/management/cpa-analytics/affinity` | |

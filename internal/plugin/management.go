@@ -53,6 +53,15 @@ func (p *Plugin) routes() map[string]route {
 		"options": {"Provider, model and client names for the filters", func(db *sql.DB, f query.Filter, _ *pricing.Table, _ url.Values) (any, error) {
 			return query.Options(db, f)
 		}},
+		"sessions": {"Highest-cost sessions and their direct children", func(db *sql.DB, f query.Filter, t *pricing.Table, _ url.Values) (any, error) {
+			return query.Sessions(db, f, t)
+		}},
+		"traffic": {"Upstream calls, tokens and failures by local hour", func(db *sql.DB, f query.Filter, _ *pricing.Table, _ url.Values) (any, error) {
+			return query.Traffic(db, f)
+		}},
+		"short-history": {"Short-window quota readings by account", func(db *sql.DB, f query.Filter, _ *pricing.Table, _ url.Values) (any, error) {
+			return query.ShortHistory(db, f)
+		}},
 		"summary": {"Totals, cost by provider, token type and service tier", func(db *sql.DB, f query.Filter, t *pricing.Table, _ url.Values) (any, error) {
 			return query.Summary(db, f, t)
 		}},
