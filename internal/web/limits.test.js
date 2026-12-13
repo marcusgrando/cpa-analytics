@@ -578,9 +578,14 @@ describe('limits rendering', () => {
     const makeEl = (tag, attrs = {}, ...children) => {
       const node = {
         tag,
+        isConnected: true,
         attrs: { ...attrs },
         className: attrs.class || '',
         children: [],
+        set textContent(value) { this.children = [value]; },
+        setAttribute(k, v) { this.attrs[k] = v; },
+        getComputedTextLength: () => 30,
+        addEventListener() {},
         append(...kids) { this.children.push(...kids.filter((k) => k !== null && k !== undefined && k !== false)); },
       };
       if (attrs.text !== undefined) node.children.push(String(attrs.text));
@@ -590,6 +595,13 @@ describe('limits rendering', () => {
     const ctx = vm.createContext({
       HOUR, DAY, state: { weeklyRange: 'week', weeklyFocus: '' },
       el: makeEl,
+      svgEl: makeEl, hideTooltip() {}, labelSpacer: () => () => true, tzMs: () => 0, fmtDay: String,
+      frame(container) {
+        const svg = makeEl('svg');
+        container.append(svg);
+        return { svg, y: v => 120 - v, width: 800, height: 150, plotH: 100,
+          m: { left: 50, right: 10, top: 20, bottom: 30 } };
+      },
       fmtInt: (n) => String(Math.round(n)),
       document: { getElementById: (id) => (id === 'limits-body' ? body : { hidden: false, textContent: '' }) },
       AuthError: class AuthError extends Error {},
@@ -749,7 +761,6 @@ describe('limits rendering', () => {
             group: 'claude-and-gpt',
             group_label: 'Claude and GPT',
             points: [
-              { t: now - 24 * HOUR, weekly_pct: 5, weekly_reset: now + 5 * DAY },
               { t: now - 3 * HOUR, weekly_pct: 15, weekly_reset: now + 5 * DAY },
             ],
           },
@@ -775,6 +786,8 @@ describe('limits rendering', () => {
     const swatches = walk(legendBtns, (n) => hasClass(n, 'key-line'));
     expect(swatches[0].attrs.style).toContain('var(--provider-antigravity)');
     expect(swatches[1].attrs.style).toContain('var(--provider-antigravity-2)');
+    const dashed = walk(sections, n => n.tag === 'path' && n.attrs['stroke-dasharray']);
+    expect(dashed.map(n => n.attrs.style)).toEqual(['stroke:var(--provider-antigravity)', 'stroke:var(--provider-antigravity-2)']);
     const poolsRendered = walk(sections, (n) => hasClass(n, 'pool'));
     expect(poolsRendered.length).toBe(3);
   });
@@ -805,9 +818,12 @@ describe('limits rendering', () => {
     expect(bigFill.attrs.style).toContain('var(--critical)');
     expect(textOf(pool)).toContain('Limit reached');
     expect(textOf(pool)).toContain('polled every 5 minutes');
+    const legend = walk(sections, n => hasClass(n, 'limits-legend-btn'))[0];
+    expect(textOf(legend)).toContain('Holding current usage');
+    expect(textOf(legend)).not.toContain('Last record');
   });
 
-  test('short recorded history under 24 h shows Recorded since in unified weekly legend', () => {
+  test('short weekly history shows the measured rate, sample duration and estimated limit time', () => {
     const sections = renderView({
       checkedAt: now,
       disabled: 0,
@@ -832,13 +848,11 @@ describe('limits rendering', () => {
       }],
     });
     const legendBtn = walk([sections[0]], (n) => hasClass(n, 'limits-legend-btn'))[0];
-    expect(textOf(legendBtn)).toContain('Recorded since');
+    expect(textOf(legendBtn)).toContain('0.75 points/h over 2 h');
     expect(textOf(legendBtn)).toContain('Last record');
     expect(textOf(legendBtn)).toContain('3.1%');
-    expect(textOf(legendBtn)).toContain('2 h');
-    expect(textOf(legendBtn)).not.toContain('At limit:');
-    expect(textOf(legendBtn)).not.toContain('/h');
-    expect(textOf(sections[0])).toContain('24 h');
+    expect(textOf(legendBtn)).toContain('At limit: in');
+    expect(textOf(sections[0])).toContain('Dashed lines');
     const ranges = walk(sections, n => n.attrs?.['data-weekly-range']);
     expect(ranges.map(n => textOf(n))).toEqual(['1 h', '24 h', 'Week']);
     expect(ranges.map(n => n.attrs['aria-pressed'])).toEqual(['false', 'false', 'true']);

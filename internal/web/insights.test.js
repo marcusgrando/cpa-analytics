@@ -41,10 +41,29 @@ test('risk uses only comparable completed weeks at this point in the cycle', () 
   expect(stats.exhausted).toBe(2);
   expect(stats.exhausted / stats.weeks).toBe(0.4);
   expect(cyclePace([...history, p(now, 10)], now).exhausted).toBe(0);
-  expect(cyclePace([...history.slice(3), ...current], now).exhausted).toBeNull();
-  expect(cyclePace(current, now).exhausted).toBeNull();
+  expect(cyclePace([...history.slice(3), ...current], now)).toMatchObject({ weeks: 4, exhausted: 2 });
+  expect(cyclePace(current, now)).toMatchObject({ weeks: 0, typical: null, exhausted: null });
   expect(cyclePace([...history, p(now, 20)], now).rates).toEqual([null, null, null, null]);
   expect(cyclePace([...history, p(now, 20, end - week)], now).exhausted).toBeNull();
+});
+
+test('one or two comparable weeks are enough and an incomplete week does not count', () => {
+  const now = 12 * week;
+  const cycle = (n, level, final) => {
+    const reset = now + week / 2 - n * week;
+    return [
+      { t: reset - week + hour, weekly_pct: 2, weekly_reset: reset },
+      { t: reset - week / 2, weekly_pct: level, weekly_reset: reset },
+      { t: reset - hour, weekly_pct: final, weekly_reset: reset },
+    ];
+  };
+  const current = { t: now, weekly_pct: 50, weekly_reset: now + week / 2 };
+  const recent = cycle(1, 20, 70);
+  const older = cycle(2, 35, 60);
+  expect(cyclePace([...older.slice(1), ...recent, current], now))
+    .toMatchObject({ weeks: 1, typical: 20, exhausted: 1 });
+  expect(cyclePace([...older, ...recent, current], now))
+    .toMatchObject({ weeks: 2, typical: 27.5, exhausted: 1 });
 });
 
 test('five-hour cycles keep the highest observation and never project over a reset', () => {
@@ -58,6 +77,13 @@ test('five-hour cycles keep the highest observation and never project over a res
     { reset: 10 * hour, peak: 25, projected: null },
   ]);
   expect(shortCycles(pts.slice(0, 2), 2 * hour)[0].projected).toBe(100);
+});
+
+test('a short window projects from two distinct readings even in the first half hour', () => {
+  const first = { t: hour, used: 10, reset: 5 * hour };
+  const latest = { ...first, t: 1.5 * hour, used: 15 };
+  expect(shortCycles([first, latest], latest.t)[0].projected).toBe(50);
+  expect(shortCycles([first, { ...latest, t: hour }], hour)[0].projected).toBeNull();
 });
 
 test('capacity uses comparable model prices, normal weeks and an explicit reset scenario', () => {

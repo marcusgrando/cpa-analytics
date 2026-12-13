@@ -237,9 +237,10 @@ function renderTraffic() {
   document.getElementById('heatmap').replaceChildren(grid);
 }
 
-function weeklyComparison({ exhausted, weeks }) {
-  if (exhausted === null) return 'Need 5 weeks, have ' + weeks;
-  return `${exhausted} of ${weeks} weeks`;
+function weeklyComparison({ typical, exhausted, weeks }, hasLongHistory) {
+  if (!weeks) return ['–', hasLongHistory ? 'No comparable weeks' : '–'];
+  const sample = weeks === 1 ? '1 week' : weeks + ' weeks';
+  return [`${fmtShare(typical)} (${sample})`, `${exhausted} of ${sample}`];
 }
 
 // Narrow screens stack each account's values under the same column labels.
@@ -277,7 +278,8 @@ async function loadPace() {
   }
   host.replaceChildren();
   report.paceLoaded = true;
-  const weekly = results[0].value;
+  const hasLongHistory = validHistory(results[0].value);
+  const weekly = hasLongHistory ? results[0].value : report.history;
   const short = results[1].value;
   const live = a =>
     report.results.find(r => r.account.auth_index === a.auth_index && providerSectionId(providerOf(r.account)) === a.provider);
@@ -290,21 +292,19 @@ async function loadPace() {
       a.group ? ' / ' + (a.group_label || a.group) : '',
     );
   const windowFor = (a, kind) => live(a)?.windows?.find(w => w.id === kind + (a.group ? ':' + a.group : ''));
-  if (validHistory(weekly)) {
+  if (weekly) {
     const rows = [];
+    const recentAccounts = hasLongHistory && !report.incomplete ? report.history?.accounts : null;
     for (const a of weekly.accounts) {
       const current = windowFor(a, 'weekly');
       if (!current) continue;
-      const recent =
-        !report.incomplete &&
-        report.history?.accounts.find(r => r.provider === a.provider && r.auth_index === a.auth_index && r.group === a.group);
+      const recent = recentAccounts?.find(r => r.provider === a.provider && r.auth_index === a.auth_index && r.group === a.group);
       const readings = recent?.points.length ? [...a.points.filter(p => p.t < recent.points[0].t), ...recent.points] : a.points;
       const stats = cyclePace(withLiveReading(readings, current, now), now);
       rows.push([
         label(a),
         fmtShare(current.used),
-        stats.typical === null ? '–' : fmtShare(stats.typical),
-        weeklyComparison(stats),
+        ...weeklyComparison(stats, hasLongHistory),
         ...stats.rates.map(rate => (rate === null ? '–' : fmtPoints(rate) + '%/h')),
       ]);
     }
@@ -315,7 +315,9 @@ async function loadPace() {
         : el('p', { class: 'notice', text: 'No matching live and historical weekly readings.' }),
       el('p', {
         class: 'notice',
-        text: 'We compare today’s remaining quota with usage after this point in past weeks.',
+        text: hasLongHistory
+          ? 'We compare today’s remaining quota with usage after this point in past weeks.'
+          : '56-day history unavailable. Rates use the weekly chart readings. Select Refresh to retry.',
       }),
     );
   } else host.append(el('p', { class: 'notice', text: 'Weekly pace unavailable. Select Refresh to retry.' }));
@@ -355,7 +357,7 @@ async function loadPace() {
       : el('p', { class: 'notice', text: 'No short windows with a reset time in the last seven days.' }),
     el('p', {
       class: 'notice',
-      text: 'Each bar shows peak usage before a reset. Estimates need an hour of readings.',
+      text: 'Each bar shows peak usage before a reset. Estimates use the first and latest readings in the current window.',
     }),
   );
 }

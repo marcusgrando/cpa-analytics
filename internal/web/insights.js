@@ -83,11 +83,11 @@ function cyclePace(points, now) {
     if (last.weekly_pct + end.weekly_pct - at.weekly_pct >= 100) exhausted++;
   }
   stats.weeks = levels.length;
-  if (levels.length >= 3) {
+  if (levels.length > 0) {
     levels.sort((a, b) => a - b);
     stats.typical = (levels[Math.floor((levels.length - 1) / 2)] + levels[Math.floor(levels.length / 2)]) / 2;
+    stats.exhausted = exhausted;
   }
-  if (levels.length >= 5) stats.exhausted = exhausted;
   return stats;
 }
 
@@ -107,7 +107,7 @@ function shortCycles(points, now) {
     const span = last.t - first.t;
     const live = i === cycles.length - 1 && reset > now && now - last.t <= PACE_HOUR;
     const projected =
-      live && span >= PACE_HOUR && last.used >= first.used
+      live && span > 0 && last.used >= first.used
         ? Math.min(100, last.used + ((last.used - first.used) * (reset - last.t)) / span)
         : null;
     return { reset, peak, projected };

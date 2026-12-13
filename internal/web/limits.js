@@ -651,7 +651,7 @@ function weeklyTrend(members, now, incomplete = false) {
   const times = new Set([from, now]);
   const observations = new Set();
   let lastRecorded = null;
-  let sampleMs = LIMIT_DAY;
+  const spans = [];
 
   const accounts = members.map(m => {
     for (const [i, p] of m.points.entries()) {
@@ -662,10 +662,9 @@ function weeklyTrend(members, now, incomplete = false) {
     }
     const points = withLiveReading(m.points, m, now);
     const base = burnBaseline(points, now, LIMIT_DAY);
-    sampleMs = Math.min(sampleMs, base ? now - base.t : 0);
-    return { ...m, points, rate: burnRate(points, now, LIMIT_DAY, base) };
+    if (base) spans.push(now - base.t);
+    return { ...m, points, rate: base ? burnRate(points, now, LIMIT_DAY, base) : null };
   });
-  if (lastRecorded === null) return null;
 
   // Keep the actual timestamp of each reading. For large pools, bound the
   // number of pooled samples to the history route's 15-minute resolution.
@@ -689,15 +688,18 @@ function weeklyTrend(members, now, incomplete = false) {
     }
   }
 
-  // A short cycle can turn a single rounded point into a large hourly rate.
-  // Still report a limit already reached even when we cannot project ahead.
-  const ready = !incomplete && sampleMs === LIMIT_DAY && accounts.every(m => m.rate !== null);
+  // Accounts without a baseline keep their weight and hold their live value
+  // until reset. A new account must not hide the other accounts' forecasts.
   const weights = weightsOf(accounts);
-  const rate24 = ready ? accounts.reduce((sum, m, i) => sum + weights[i] * m.rate, 0) / weights.reduce((a, b) => a + b, 0) : null;
-  const projection = projectPool(accounts, now, ready ? week : 0, step);
+  const rate = spans.length
+    ? accounts.reduce((sum, m, i) => sum + weights[i] * (m.rate ?? 0), 0) / weights.reduce((a, b) => a + b, 0)
+    : null;
+  const projection = projectPool(accounts, now, week, step);
   return {
-    recorded, lastRecorded, change, sampleMs, rate24, incomplete,
-    projected: ready ? projection.points : [],
+    recorded, lastRecorded, change, rate, incomplete, held: accounts.length - spans.length,
+    sampleMs: spans.length ? Math.min(...spans) : 0,
+    longestMs: spans.length ? Math.max(...spans) : 0,
+    projected: projection.points,
     firstFull: projection.firstFull, poolFull: projection.poolFull,
   };
 }

@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { driftSeries, driftMeasurement } from './drift.js';
-import { mapLimit, validHistory } from './limits.js';
+import { mapLimit, validHistory, withLiveReading } from './limits.js';
+import { cyclePace } from './insights.js';
 import { previousPeriod, recordedThrough } from './compare.js';
 
 const page = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
@@ -1235,6 +1236,67 @@ test('weekly quota selection renders the matching account history and blocked ca
   expect(elements.some(node => node.textContent?.includes('2 short-window 429s'))).toBe(true);
 });
 
+async function weeklyPaceReport(failedDays, prior = []) {
+  const { ctx, node, responses } = dashboard();
+  const hour = 3600000, now = 60 * 24 * hour, reset = now + 3 * 24 * hour;
+  const account = { auth_index: 'c', provider: 'codex' };
+  ctx.state.view = 'limits';
+  const history = { accounts: [{ ...account, points: [{ t: now - hour, weekly_pct: 9, weekly_reset: reset }] }] };
+  ctx.limitsData = {
+    checkedAt: now,
+    results: [{ account, windows: [{ id: 'weekly', used: 12, resetsAt: reset }] }],
+    incomplete: failedDays === 7,
+    history: failedDays === 7 ? undefined : history,
+  };
+  Object.assign(ctx, {
+    DAY: 24 * hour, cyclePace, withLiveReading, fmtPoints: String, fmtShare: n => n + '%',
+    providerSectionId: p => p, providerOf: a => a.provider, displayProviderName: String,
+    emailNode: String, accountName: a => a.auth_index,
+  });
+  vm.runInContext(readFileSync(new URL('./insight-views.js', import.meta.url), 'utf8'), ctx);
+  const rows = [];
+  ctx.table = (headers, values) => {
+    rows.push(...values);
+    return { tBodies: [{ rows: [] }] };
+  };
+  const host = node('pace-body');
+  host.append = (...children) => host.children.push(...children);
+  node('pace').open = true;
+  responses['limit-history'] = failedDays === 56 ? Promise.reject(new Error('timeout')) : {
+    accounts: [{ ...account, points: [...prior, ...history.accounts[0].points] }],
+  };
+  responses['short-history'] = { accounts: [] };
+  await ctx.loadPace();
+  return { host, rows };
+}
+
+test('weekly pace still uses the chart and live reading when the 56-day query fails', async () => {
+  const { host, rows } = await weeklyPaceReport(56);
+  expect(rows[0].slice(1, 5)).toEqual(['12%', '–', '–', '3%/h']);
+  expect(host.children.some(c => c.text?.includes('56-day history unavailable'))).toBe(true);
+});
+
+test('weekly pace uses the longer history when the 7-day chart request fails', async () => {
+  const { rows } = await weeklyPaceReport(7);
+  expect(rows[0][4]).toBe('3%/h');
+});
+
+test('both weekly comparisons show their sample size and distinguish zero hits from no history', async () => {
+  const day = 86400000;
+  const prior = (resetDay, used, last) => [
+    { t: (resetDay - 7) * day, weekly_pct: 1, weekly_reset: resetDay * day },
+    { t: (resetDay - 3) * day, weekly_pct: used, weekly_reset: resetDay * day },
+    { t: (resetDay - 0.5) * day, weekly_pct: last, weekly_reset: resetDay * day },
+  ];
+  const recent = prior(56, 30, 60);
+  const empty = await weeklyPaceReport();
+  expect(empty.rows[0].slice(2, 4)).toEqual(['–', 'No comparable weeks']);
+  const one = await weeklyPaceReport(null, recent);
+  expect(one.rows[0].slice(2, 4)).toEqual(['30% (1 week)', '0 of 1 week']);
+  const two = await weeklyPaceReport(null, [...prior(49, 10, 99), ...recent]);
+  expect(two.rows[0].slice(2, 4)).toEqual(['20% (2 weeks)', '1 of 2 weeks']);
+});
+
 test('a missing weekly history leaves short windows available and late reads cannot replace a new report', async () => {
   const { ctx, node, responses, calls } = dashboard();
   ctx.DAY = 86400000;
@@ -1324,12 +1386,4 @@ test('plan fees and API prices compare the same period and flag partial prices',
   ctx.renderPlanSummary({...summary, unpriced: 8, apiValue: null, leverage: null});
   expect(node('plans-tiles').children[1].value).toBe('Unpriced');
   expect(node('plans-tiles').children[2].value).toBe('–');
-});
-
-test('quota comparisons count past weeks and distinguish zero matches from limited history', () => {
-  const {ctx} = dashboard();
-  vm.runInContext(readFileSync(new URL('./insight-views.js', import.meta.url), 'utf8'), ctx);
-  expect(ctx.weeklyComparison({exhausted:0, weeks:7})).toBe('0 of 7 weeks');
-  expect(ctx.weeklyComparison({exhausted:2, weeks:5})).toBe('2 of 5 weeks');
-  expect(ctx.weeklyComparison({exhausted:null, weeks:4})).toBe('Need 5 weeks, have 4');
 });

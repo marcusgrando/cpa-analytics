@@ -2356,7 +2356,6 @@ function buildWeeklySeries(provider, pool, readings, now, color, incomplete) {
   const pointsOf = new Map(readings.map(a => [a.auth_index, a.points]));
   const members = pool.members.map(m => ({ ...m, points: pointsOf.get(m.account) || [] }));
   const trend = weeklyTrend(members, now, incomplete);
-  if (!trend) return null;
   const suffix = pool.id.startsWith('weekly:') ? pool.label.replace(/^Weekly,\s*/i, '') : '';
   return {
     ...trend, id: provider.id + ':' + pool.id, color,
@@ -2378,11 +2377,16 @@ function weeklySummary(s, now) {
   } else if (s.firstFull) {
     parts.push(s.firstFull.at <= now ? 'First at limit now' : `First at limit in ${fmtDuration(s.firstFull.at - now)}`);
   }
-  if (s.incomplete) parts.push('Forecast paused while data is incomplete');
-  else if (s.rate24 !== null) parts.push(`${Number(s.rate24.toFixed(2))} points/h over 24 h`);
-  else if (s.sampleMs > 0) {
-    parts.push(`Recorded since ${fmtStamp(now - s.sampleMs)}. Forecast needs 24 h (${fmtDuration(s.sampleMs)} so far)`);
-  } else parts.push('Waiting for 24 h of readings in this cycle');
+  if (s.rate === null) {
+    parts.push('Holding current usage until reset. No rate yet');
+  } else {
+    const duration = ms => ms === DAY ? '24 h' : ms < 60000 ? 'under 1 min' : fmtDuration(ms);
+    const shortest = duration(s.sampleMs), longest = duration(s.longestMs);
+    const span = shortest === longest ? shortest : shortest + ' to ' + longest;
+    parts.push(`${Number(s.rate.toFixed(2))} points/h over ${span}`);
+    if (s.held) parts.push(`Holding usage for ${s.held} account${s.held === 1 ? '' : 's'} until reset`);
+  }
+  if (s.incomplete) parts.push('Partial data');
   return parts.join('. ');
 }
 
@@ -2415,7 +2419,7 @@ function renderWeeklyOverview(seriesList, now) {
       el('span', { class: 'limits-name' }, el('span', { class: 'key-line', style: 'background:' + s.color }),
         el('strong', { text: s.label }), el('strong', { text: fmtShare(s.used) + ' used' })),
       el('span', { text: movement }),
-      el('span', { class: 'limits-meta', text: 'Last record ' + fmtReading(s.lastRecorded) }),
+      s.lastRecorded === null ? null : el('span', { class: 'limits-meta', text: 'Last record ' + fmtReading(s.lastRecorded) }),
       el('span', { class: 'limits-meta', text: weeklySummary(s, now) }));
   });
 
@@ -2424,13 +2428,12 @@ function renderWeeklyOverview(seriesList, now) {
     const focused = seriesList.find(s => s.id === state.weeklyFocus);
     const visible = focused ? [focused] : seriesList;
     const week = state.weeklyRange === 'week';
-    const ahead = week && visible.some(s => s.projected.length);
     const range = week ? TREND_PAST : state.weeklyRange === '1h' ? HOUR : DAY;
     guide.textContent = (week
-      ? 'Past 7 days.' + (ahead ? ' Dashed lines project the next 7 days at the last 24 h rate.' : ' Forecasts need 24 h in the current cycle.')
+      ? 'Dashed lines project the next 7 days using up to 24 h of readings per account in the current cycle.'
       : 'Dots mark saved readings. Steps hold the last value until a new reading or reset.')
       + (seriesList.length > 1 ? (focused ? ' Select it again to show all.' : ' Select a subscription to isolate it.') : '');
-    unifiedTrendChart(chart, visible, now, range, ahead);
+    unifiedTrendChart(chart, visible, now, range);
   });
 
   return el('div', { class: 'limits-overview' },
@@ -2447,7 +2450,7 @@ function renderLimits() {
   const now = limitsData.checkedAt;
   const overviewSeries = [];
   const sections = [];
-  const historyAccounts = limitsData.history && limitsData.history.accounts;
+  const historyAccounts = limitsData.history?.accounts ?? [];
 
   for (const provider of LIMIT_PROVIDERS) {
     const results = limitsData.results.filter((r) => providerSectionId(providerOf(r.account)) === provider.id);
@@ -2464,7 +2467,6 @@ function renderLimits() {
       : el('p', { class: 'sub', text: `${ok.length} of ${results.length} account${results.length === 1 ? '' : 's'} read` + (ok.length > 1 ? (weighted ? ', weighted by plan' : ', equal weights since a plan is unknown') : '') });
 
     const readingsForPool = (pool) => {
-      if (!historyAccounts) return null;
       if ((provider.id === 'claude' || provider.id === 'codex') && pool.id === 'weekly') {
         return historyAccounts.filter(a => !a.group && (!a.provider || a.provider === provider.id));
       }
@@ -2497,10 +2499,10 @@ function renderLimits() {
       let emptyTrendText = '';
       if (readings) {
         const built = buildWeeklySeries(provider, p, readings, now, seriesColor, limitsData.incomplete || ok.length !== results.length);
-        if (built) overviewSeries.push(built);
-        else emptyTrendText = provider.id === 'antigravity'
-          ? 'No readings yet. Antigravity quota is polled every 5 minutes in the background.'
-          : 'No readings yet. They are recorded from the traffic CPA proxies.';
+        overviewSeries.push(built);
+        if (built.lastRecorded === null && limitsData.history) emptyTrendText = provider.id === 'antigravity'
+          ? 'No saved readings yet. Antigravity quota is polled every 5 minutes in the background.'
+          : 'No saved readings yet. CPA records them from proxied traffic.';
       }
       return renderPool(p, byAccount, now, {
         nameSingle: ok.length > 1,
@@ -2554,10 +2556,11 @@ function drawTrends() {
 
 // Keep the actual reading times on a continuous axis. A step between two
 // observations avoids implying that quota was consumed at a steady rate.
-function unifiedTrendChart(container, seriesList, now, range, ahead) {
+function unifiedTrendChart(container, seriesList, now, range) {
   if (!container.isConnected || !seriesList.length) return;
   hideTooltip();
   const zoom = range < TREND_PAST;
+  const ahead = !zoom;
   const from = now - range;
   const to = ahead ? now + TREND_PAST : now;
   const histories = seriesList.map(s => historyWindow(s.recorded, from));
@@ -2602,7 +2605,7 @@ function unifiedTrendChart(container, seriesList, now, range, ahead) {
     const g = svgEl('g', { class: 'series' });
     const line = { fill: 'none', 'stroke-width': 2.2, 'stroke-linejoin': 'round', style: 'stroke:' + s.color };
     g.append(svgEl('path', { ...line, d: path(points, true) }));
-    if (ahead && s.projected.length) {
+    if (ahead) {
       g.append(svgEl('path', { ...line, d: path(s.projected, false), 'stroke-dasharray': '5 4' }));
     }
     for (const p of points) {
@@ -2617,7 +2620,6 @@ function unifiedTrendChart(container, seriesList, now, range, ahead) {
     dots.push(dot);
   });
 
-  const forecast = ahead && seriesList.find(s => s.projected.length);
   const cursor = svgEl('line', { y1: m.top, y2: height - m.bottom, stroke: 'var(--axis)', 'stroke-width': 1, visibility: 'hidden' });
   svg.append(cursor);
   const hit = svgEl('rect', { x: m.left, y: m.top, width: plotW, height: plotH, fill: 'transparent' });
@@ -2631,8 +2633,8 @@ function unifiedTrendChart(container, seriesList, now, range, ahead) {
       const d = Math.abs(x(candidate) - px);
       if (d < distance) { distance = d; snapT = candidate; }
     }
-    if (snapT > now && forecast) {
-      const points = forecast.projected;
+    if (snapT > now && ahead) {
+      const points = seriesList[0].projected;
       snapT = points[Math.round((snapT - now) / (to - now) * (points.length - 1))].t;
     }
     cursor.setAttribute('x1', x(snapT));
