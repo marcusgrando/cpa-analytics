@@ -183,6 +183,47 @@ describe('weekly chart', () => {
     expect(trend.projected.find(p => p.t === reset).used).toBe(0);
   });
 
+  const usedAt = (trend, t) => trend.recorded.findLast(p => p.t <= t).used;
+
+  test('an early reset on an idle account drops the line when the new cycle began, not at the live check', () => {
+    const start = now - 5 * HOUR;
+    const busy = { ...account, weight: 20, used: 21, points: [pt(now - 9 * HOUR, 20), pt(now - HOUR, 21)] };
+    const idle = { ...account, account: 'b', weight: 5, used: 0, resetsAt: start + 7 * DAY, points: [pt(now - 20 * HOUR, 15)] };
+    const trend = weeklyTrend([busy, idle], now);
+    expect(usedAt(trend, start - 1)).toBe((20 * 20 + 5 * 15) / 25);
+    expect(trend.recorded.find(p => p.t === start)).toEqual({ t: start, used: 16, observed: false });
+    expect(trend.recorded.at(-2).used).toBe(trend.projected[0].used);
+    expect(trend.recorded.at(-1).used).toBe(trend.projected[0].used);
+    // The inferred start only moves the line. It is not a reading to measure a rate from.
+    expect(trend.held).toBe(1);
+  });
+
+  test('the drop stays at the early reset once the account has traffic again', () => {
+    const start = now - 5 * HOUR;
+    const renewed = start + 7 * DAY;
+    const trend = weeklyTrend([{ ...account, used: 4, resetsAt: renewed,
+      points: [pt(now - 20 * HOUR, 15), pt(now - 2 * HOUR, 3, renewed)] }], now);
+    expect([start - 1, start, now - 2 * HOUR, now].map(t => usedAt(trend, t))).toEqual([15, 0, 3, 4]);
+    expect(trend.sampleMs).toBe(2 * HOUR);
+  });
+
+  test('a lower live value without a usable cycle start drops at the live check', () => {
+    const points = [pt(now - HOUR, 15)];
+    // No reset, the same reset, one within the jitter, and a cycle that would predate the last reading.
+    for (const resetsAt of [null, reset, reset + HOUR, now - 2 * HOUR + 7 * DAY]) {
+      const trend = weeklyTrend([{ ...account, used: 0, resetsAt, points }], now);
+      expect(trend.change).toEqual({ t: now, before: 15, after: 0 });
+    }
+  });
+
+  test('a cycle that started after the previous reset keeps the drop at that reset', () => {
+    const start = now - 3 * HOUR;
+    const trend = weeklyTrend([{ ...account, used: 2, resetsAt: start + 7 * DAY,
+      points: [pt(now - 20 * HOUR, 15, now - 6 * HOUR)] }], now);
+    expect([now - 7 * HOUR, now - 6 * HOUR, start, now].map(t => usedAt(trend, t))).toEqual([15, 0, 0, 2]);
+    expect(trend.recorded.some(p => p.t === start)).toBe(false);
+  });
+
   test('zoom starts with a held value and never invents a reading before the first observation', () => {
     const trend = weeklyTrend([{ ...account, points: [pt(now - 2 * HOUR, 4), pt(now - 60000, 5)] }], now);
     const hour = historyWindow(trend.recorded, now - HOUR);

@@ -2386,6 +2386,9 @@ function weeklySummary(s, now) {
     parts.push(`${Number(s.rate.toFixed(2))} points/h over ${span}`);
     if (s.held) parts.push(`Holding usage for ${s.held} account${s.held === 1 ? '' : 's'} until reset`);
   }
+  if (s.change && s.change.t === now && s.change.after < s.change.before) {
+    parts.push('Live check is below the last saved reading');
+  }
   if (s.incomplete) parts.push('Partial data');
   return parts.join('. ');
 }

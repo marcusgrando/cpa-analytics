@@ -823,6 +823,21 @@ describe('limits rendering', () => {
     expect(textOf(legend)).not.toContain('Last record');
   });
 
+  test('the legend says when the live check is below the last saved reading', () => {
+    const legendFor = (used) => textOf(walk(renderView({
+      checkedAt: now, disabled: 0, statusOnly: [],
+      history: { accounts: [{ auth_index: 'c1', provider: 'claude',
+        points: [{ t: now - HOUR, weekly_pct: 15, weekly_reset: now + 2 * DAY }] }] },
+      results: [{
+        account: { auth_index: 'c1', provider: 'claude', email: 'c@example.com' }, plan: 'Max 5x', weight: 5,
+        windows: [{ id: 'weekly', label: 'Weekly', used, resetsAt: null, lengthMs: 7 * DAY }],
+      }],
+    }), n => hasClass(n, 'limits-legend-btn'))[0]);
+    expect(legendFor(0)).toContain('Live check is below the last saved reading');
+    expect(legendFor(15)).not.toContain('Live check is below');
+    expect(legendFor(16)).not.toContain('Live check is below');
+  });
+
   test('short weekly history shows the measured rate, sample duration and estimated limit time', () => {
     const sections = renderView({
       checkedAt: now,

@@ -579,6 +579,20 @@ function withLiveReading(points, live, now) {
 
 const sameCycle = (a, b) => Math.abs(a.weekly_reset - b.weekly_reset) <= RESET_JITTER;
 
+// withEarlyResets adds a zero where a new cycle began before the previous
+// reading's reset, as when a banked reset is redeemed. Without it an idle
+// account would hold its old percent until its next reading. The zero is
+// inferred from the new reset, so it is not a reading to measure a rate from.
+function withEarlyResets(points, lengthMs) {
+  return points.flatMap((p, i) => {
+    const prev = points[i - 1];
+    if (!prev || !prev.weekly_reset || p.weekly_reset - prev.weekly_reset <= RESET_JITTER) return [p];
+    const start = p.weekly_reset - lengthMs;
+    if (start <= prev.t || start >= p.t || start >= prev.weekly_reset) return [p];
+    return [{ t: start, weekly_pct: 0, weekly_reset: p.weekly_reset }, p];
+  });
+}
+
 // Use the value held at the window start only if it belongs to this cycle.
 function burnBaseline(points, now, windowMs) {
   const latest = lastReading(points, now);
@@ -663,7 +677,9 @@ function weeklyTrend(members, now, incomplete = false) {
     const points = withLiveReading(m.points, m, now);
     const base = burnBaseline(points, now, LIMIT_DAY);
     if (base) spans.push(now - base.t);
-    return { ...m, points, rate: base ? burnRate(points, now, LIMIT_DAY, base) : null };
+    const line = withEarlyResets(points, m.lengthMs);
+    for (const p of line) if (!points.includes(p) && p.t > from) times.add(p.t);
+    return { ...m, points: line, rate: base ? burnRate(points, now, LIMIT_DAY, base) : null };
   });
 
   // Keep the actual timestamp of each reading. For large pools, bound the
