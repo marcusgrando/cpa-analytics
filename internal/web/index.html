@@ -1910,6 +1910,7 @@ function renderHealth(h) {
   if (h.writer.last_error) item('var(--warning)', 'Last write error: ' + h.writer.last_error);
   if (h.pricing.last_error) item('var(--warning)', 'Price refresh failed');
   if (h.quota_poller && h.quota_poller.last_error) item('var(--warning)', 'Quota poll failed: ' + h.quota_poller.last_error);
+  if (h.idle_quota && h.idle_quota.last_error) item('var(--warning)', 'Idle account check failed: ' + h.idle_quota.last_error);
   document.getElementById('health').replaceChildren(...items);
 }
 

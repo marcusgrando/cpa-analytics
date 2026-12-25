@@ -227,6 +227,68 @@ func TestLimitHistoryKeepsTheLastReadingPerBucket(t *testing.T) {
 	}
 }
 
+// Checks of idle Claude and Codex accounts fill the gaps between header
+// readings. Quota reports keep using header readings only, so each cycle is
+// still counted once.
+func TestIdleChecksJoinHeaderHistoryWithoutChangingQuotaReports(t *testing.T) {
+	h := time.Hour
+	reset, renewed := day3.Add(5*h), day2.Add(7*24*h)
+	s := insertSamples(t, []sample{
+		{id: "a1", account: "acc1", model: "gpt-5", at: day1.Add(9 * h), weekly: 10, reset: reset},
+		{id: "a2", account: "acc1", model: "gpt-5", at: day1.Add(10 * h), weekly: 15, reset: reset},
+		{id: "a3", account: "acc1", model: "gpt-5", at: day2.Add(9 * h), weekly: 3, reset: renewed},
+	})
+	reports := func() string {
+		t.Helper()
+		burn, err := LimitBurn(s.DB(), rangeFilter(), testPrices(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		left, err := LimitLeftover(s.DB(), rangeFilter(), testPrices(t), day4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plans, err := PlanValue(s.DB(), rangeFilter(), testPrices(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%+v %+v %+v", burn, left, plans)
+	}
+	before := reports()
+	check := func(at time.Time, account string, pct float64, reset time.Time) store.QuotaSnapshot {
+		return store.QuotaSnapshot{RecordedAt: at.UnixMilli(), Provider: "codex", AuthIndex: account, WindowKind: "weekly",
+			UsedPct: pct, ResetAt: sql.NullInt64{Int64: reset.UnixMilli(), Valid: true}}
+	}
+	if err := s.InsertQuotaSnapshots([]store.QuotaSnapshot{
+		check(day1.Add(10*h+5*time.Minute), "acc1", 16, reset),
+		check(day2.Add(1*h), "acc1", 0, renewed),
+		check(day2.Add(2*h), "acc2", 7, renewed),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if after := reports(); after != before {
+		t.Errorf("quota reports changed:\n%s\nwant\n%s", after, before)
+	}
+	got, err := LimitHistory(s.DB(), rangeFilter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []HistoryAccount{
+		{AuthIndex: "acc1", Provider: "codex", Points: []HistoryPoint{
+			{T: day1.Add(9 * h).UnixMilli(), WeeklyPct: 10, WeeklyReset: reset.UnixMilli()},
+			{T: day1.Add(10*h + 5*time.Minute).UnixMilli(), WeeklyPct: 16, WeeklyReset: reset.UnixMilli()},
+			{T: day2.Add(1 * h).UnixMilli(), WeeklyPct: 0, WeeklyReset: renewed.UnixMilli()},
+			{T: day2.Add(9 * h).UnixMilli(), WeeklyPct: 3, WeeklyReset: renewed.UnixMilli()},
+		}},
+		{AuthIndex: "acc2", Provider: "codex", Points: []HistoryPoint{
+			{T: day2.Add(2 * h).UnixMilli(), WeeklyPct: 7, WeeklyReset: renewed.UnixMilli()},
+		}},
+	}
+	if fmt.Sprint(got.Accounts) != fmt.Sprint(want) {
+		t.Errorf("accounts = %+v\nwant %+v", got.Accounts, want)
+	}
+}
+
 func TestPlanValueAggregatesRealizedAndMeasuredQuotaAcrossProviders(t *testing.T) {
 	s, err := store.Open(filepath.Join(t.TempDir(), "pv.db"))
 	if err != nil {

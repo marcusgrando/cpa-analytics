@@ -22,7 +22,7 @@ import (
 
 const (
 	pluginName    = "cpa-analytics"
-	pluginVersion = "0.8.2"
+	pluginVersion = "0.9.0"
 	// minHostSchema is the first host schema that honors
 	// request_interceptor_omit_body_before, so request bodies never reach the plugin.
 	minHostSchema uint32 = 7
@@ -67,6 +67,7 @@ type Plugin struct {
 	refresher   *pricing.Refresher
 	pricingStop chan struct{}
 	poller      *quotaPoller
+	idlePoller  *idleQuotaPoller
 	pruneStop   chan struct{}
 	// pruning counts running prune jobs. Close waits for them before it
 	// closes the store, so no query outlives the plugin.
@@ -86,6 +87,7 @@ type Health struct {
 	TraceMisses   uint64            `json:"trace_misses"`
 	Pricing       pricing.Status    `json:"pricing"`
 	QuotaPoller   QuotaPollerStatus `json:"quota_poller"`
+	IdleQuota     QuotaPollerStatus `json:"idle_quota"`
 }
 
 // New builds a plugin. host may be nil in tests that do not need callbacks.
@@ -171,8 +173,8 @@ func (p *Plugin) Close() {
 // hold p.lifecycleMu.
 func (p *Plugin) closeResourcesLocked() {
 	p.mu.Lock()
-	w, s, r, pStop, qp, prune := p.writer, p.store, p.refresher, p.pricingStop, p.poller, p.pruneStop
-	p.writer, p.store, p.refresher, p.pricingStop, p.poller, p.pruneStop = nil, nil, nil, nil, nil, nil
+	w, s, r, pStop, qp, ip, prune := p.writer, p.store, p.refresher, p.pricingStop, p.poller, p.idlePoller, p.pruneStop
+	p.writer, p.store, p.refresher, p.pricingStop, p.poller, p.idlePoller, p.pruneStop = nil, nil, nil, nil, nil, nil, nil
 	p.mu.Unlock()
 	if prune != nil {
 		close(prune)
@@ -182,6 +184,7 @@ func (p *Plugin) closeResourcesLocked() {
 		close(pStop)
 	}
 	qp.Stop()
+	ip.Stop()
 	r.Stop()
 	w.Close()
 	if s != nil {
@@ -193,10 +196,11 @@ func (p *Plugin) closeResourcesLocked() {
 func (p *Plugin) Health() Health {
 	p.mu.Lock()
 	h := Health{DBPath: p.cfg.DBPath, StorageError: p.storageErr, RetentionDays: p.cfg.RetentionDays, Writer: p.writer.Stats()}
-	qp := p.poller
+	qp, ip := p.poller, p.idlePoller
 	p.mu.Unlock()
 	h.Pricing = p.pricingStatus()
 	h.QuotaPoller = qp.Status()
+	h.IdleQuota = ip.Status()
 	h.Writer.Dropped += p.droppedNoStore.Load()
 	h.TraceHits, h.TraceMisses = p.traces.Stats()
 	return h
@@ -208,16 +212,20 @@ func (p *Plugin) currentWriter() *store.Writer {
 	return p.writer
 }
 
-func (p *Plugin) startQuotaPoller() {
+// startQuotaPollers starts the Antigravity poller and the check of idle Claude
+// and Codex accounts.
+func (p *Plugin) startQuotaPollers() {
 	p.mu.Lock()
 	if p.poller != nil || p.store == nil || p.host == nil {
 		p.mu.Unlock()
 		return
 	}
 	qp := newQuotaPoller(p.host, p.store, p.logf)
-	p.poller = qp
+	ip := newIdleQuotaPoller(p.host, p.store, p.logf)
+	p.poller, p.idlePoller = qp, ip
 	p.mu.Unlock()
 	qp.Start()
+	go ip.run()
 }
 
 func (p *Plugin) notifyQuotaPoller(provider, authIndex string) {
@@ -402,7 +410,7 @@ func (p *Plugin) register(raw []byte) ([]byte, error) {
 	if restartPricing {
 		p.startPricing(cfg.PricingURL, kv)
 	}
-	p.startQuotaPoller()
+	p.startQuotaPollers()
 	p.startPrune()
 	return json.Marshal(registration{
 		SchemaVersion: pluginabi.SchemaVersion,

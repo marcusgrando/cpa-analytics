@@ -1,9 +1,11 @@
 package query
 
 import (
+	"cmp"
 	"database/sql"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -360,12 +362,14 @@ type polledReq struct {
 // with each group's requests, using the same cycle, refill and early-reset
 // rules as weeklyCycles. For Antigravity, only the two primary groups (gemini
 // and claude-and-gpt) are walked so Gemini sub-buckets (like gemini-4-argon)
-// are not split out from Gemini in Plans, Burn, or Leftover.
+// are not split out from Gemini in Plans, Burn, or Leftover. Checks of idle
+// Claude and Codex accounts stay out, since weeklyCycles already builds those
+// accounts' cycles from response headers.
 func polledWeeklyCycles(db querier, f Filter, table *pricing.Table, measureFrom int64) ([]weeklyCycle, error) {
 	where, args := snapshotFilterWhere(f, f.From.UnixMilli(), f.To.UnixMilli())
 	snapRows, err := db.Query(`SELECT auth_index, provider, group_id, group_label, recorded_at, used_pct, reset_at
 		FROM quota_snapshots
-		WHERE window_kind = 'weekly' AND (lower(provider) <> 'antigravity' OR group_id IN ('gemini', 'claude-and-gpt')) AND `+where+`
+		WHERE window_kind = 'weekly' AND lower(provider) = 'antigravity' AND group_id IN ('gemini', 'claude-and-gpt') AND `+where+`
 		ORDER BY auth_index, lower(provider), group_id, recorded_at, id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("polled weekly cycles: %w", err)
@@ -828,9 +832,14 @@ func limitReadings(db *sql.DB, f Filter, short bool) (HistoryResult, error) {
 
 		from := f.From.UnixMilli()
 		var cur *HistoryAccount
-		// beforeRange is the bucket of every reading before the range, so only the
-		// last of them stays. bucketStart never returns it.
-		const beforeRange = math.MinInt64 + 1
+		// Every reading before the range shares one bucket, so only the last of
+		// them stays. bucketStart never returns it.
+		bucketOf := func(t int64) int64 {
+			if t < from {
+				return math.MinInt64 + 1
+			}
+			return f.bucketStart(t, bucket)
+		}
 		lastBucket := int64(math.MinInt64)
 		for rows.Next() {
 			var (
@@ -845,10 +854,7 @@ func limitReadings(db *sql.DB, f Filter, short bool) (HistoryResult, error) {
 				cur = &res.Accounts[len(res.Accounts)-1]
 				lastBucket = math.MinInt64
 			}
-			b := int64(beforeRange)
-			if pt.T >= from {
-				b = f.bucketStart(pt.T, bucket)
-			}
+			b := bucketOf(pt.T)
 			if b == lastBucket {
 				cur.Points[len(cur.Points)-1] = pt
 				continue
@@ -899,29 +905,37 @@ func limitReadings(db *sql.DB, f Filter, short bool) (HistoryResult, error) {
 			if len(clean) == 0 {
 				continue
 			}
-			ha := HistoryAccount{AuthIndex: s.acct, Provider: s.provider, Group: s.gid, GroupLabel: s.label}
-			lastBucket = math.MinInt64
+			points := make([]HistoryPoint, 0, len(clean))
 			for _, sn := range clean {
-				pt := HistoryPoint{T: sn.at, WeeklyPct: sn.pct}
-				if sn.reset.Valid {
-					pt.WeeklyReset = sn.reset.Int64
-				}
-				b := int64(beforeRange)
-				if pt.T >= from {
-					b = f.bucketStart(pt.T, bucket)
-				}
-				if b == lastBucket {
-					ha.Points[len(ha.Points)-1] = pt
-					continue
-				}
-				ha.Points = append(ha.Points, pt)
-				lastBucket = b
+				points = append(points, HistoryPoint{T: sn.at, WeeklyPct: sn.pct, WeeklyReset: sn.reset.Int64})
 			}
-			res.Accounts = append(res.Accounts, ha)
+			// Checks of an idle Claude or Codex account have no group and join
+			// the account's header readings.
+			at := slices.IndexFunc(res.Accounts, func(a HistoryAccount) bool {
+				return a.AuthIndex == s.acct && strings.EqualFold(a.Provider, s.provider) && a.Group == s.gid
+			})
+			if at < 0 {
+				at = len(res.Accounts)
+				res.Accounts = append(res.Accounts, HistoryAccount{AuthIndex: s.acct, Provider: s.provider, Group: s.gid, GroupLabel: s.label})
+			}
+			points = append(points, res.Accounts[at].Points...)
+			slices.SortStableFunc(points, func(a, b HistoryPoint) int { return cmp.Compare(a.T, b.T) })
+			res.Accounts[at].Points = slices.Clip(lastPerBucket(points, bucketOf))
 		}
 		return nil
 	})
 	return res, err
+}
+
+// lastPerBucket keeps the last of the ordered points in each bucket, in place.
+func lastPerBucket(points []HistoryPoint, bucketOf func(int64) int64) []HistoryPoint {
+	out := points[:0]
+	for i, pt := range points {
+		if i+1 == len(points) || bucketOf(points[i+1].T) != bucketOf(pt.T) {
+			out = append(out, pt)
+		}
+	}
+	return out
 }
 
 // PlanPoint uses the same cost and call-count rules as the period totals.

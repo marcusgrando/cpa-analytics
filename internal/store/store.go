@@ -352,6 +352,29 @@ func (s *Store) InsertBatch(rows []Row) (err error) {
 	return nil
 }
 
+// AccountsWithWeeklyReading returns the accounts whose weekly limit was read at
+// or after since (Unix milliseconds), from response headers or a poll.
+func (s *Store) AccountsWithWeeklyReading(since int64) (map[string]bool, error) {
+	rows, err := s.db.Query(`SELECT auth_index FROM requests WHERE requested_at >= ? AND limit_weekly_pct IS NOT NULL
+		UNION SELECT auth_index FROM quota_snapshots WHERE recorded_at >= ? AND window_kind = 'weekly'`, since, since)
+	if err != nil {
+		return nil, fmt.Errorf("accounts with a weekly reading: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("accounts with a weekly reading scan: %w", err)
+		}
+		out[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("accounts with a weekly reading rows: %w", err)
+	}
+	return out, nil
+}
+
 // InsertQuotaSnapshots writes polled quota snapshots in one transaction.
 func (s *Store) InsertQuotaSnapshots(snaps []QuotaSnapshot) (err error) {
 	if len(snaps) == 0 {

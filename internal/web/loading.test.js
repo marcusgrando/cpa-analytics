@@ -583,8 +583,8 @@ test('health shows only collection or pricing failures, while unpriced tokens re
   vm.runInContext(page.slice(page.indexOf('function renderCostWarning()'), page.indexOf('/* ---------- limits ---------- */')), ctx);
   ctx.renderHealth({ writer: { written: 10, dropped: 0 }, trace_hits: 9, trace_misses: 2, pricing: {} });
   expect(node('health').children).toEqual([]);
-  ctx.renderHealth({ storage_error: 'disk full', writer: { dropped: 3, last_error: 'write failed' }, pricing: { last_error: 'offline' }, quota_poller: { last_error: 'HTTP 429' } });
-  expect(node('health').children.length).toBe(5);
+  ctx.renderHealth({ storage_error: 'disk full', writer: { dropped: 3, last_error: 'write failed' }, pricing: { last_error: 'offline' }, quota_poller: { last_error: 'HTTP 429' }, idle_quota: { last_error: 'claude cl-1: HTTP 429' } });
+  expect(node('health').children.length).toBe(6);
   ctx.data = { summary: { totals: { cost_quality: { unpriced_tokens: 42 } } } };
   ctx.renderCostWarning();
   expect(node('cost-warning').hidden).toBe(false);

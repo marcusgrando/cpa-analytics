@@ -134,6 +134,7 @@ for _ in $(seq 1 12); do
   sleep 0.5
 done
 mgmt health | check "quota poller can list credentials after startup" 'not d["quota_poller"].get("last_error")'
+mgmt health | check "idle account checks are reported" 'not d["idle_quota"].get("last_error")'
 for route in errors options summary limit-history short-history sessions traffic; do
   code=$(curl -sS -o /dev/null -w '%{http_code}' "$API/$route")
   [ "$code" = 401 ] || fail "$route without key returned $code"

@@ -12,7 +12,7 @@ One row per upstream call, stored in SQLite:
 - Tokens split into uncached input, cache read, cache write, output, reasoning, and unclassified. The split uses the same rules CPA applies internally.
 - The client name and version, parsed from the inbound `User-Agent`. Known coding agents (`codex`, `claude-code`, `t3code`, `opencode`, `antigravity`, `gemini-cli`, `cursor`, `aider`, `cline`, `roo-code`, `kilo-code`) are normalized, and other valid `product[/version]` agents keep their own name and version. Unparseable agents become `other`.
 - A hash of the client API key, never the key itself.
-- For Claude and Codex subscription accounts, the 5-hour and weekly limit usage reported in response headers, and which credential made the call. For Antigravity accounts, per-group 5-hour and weekly quota snapshots polled in the background every 5 minutes and stored in `quota_snapshots`.
+- For Claude and Codex subscription accounts, the 5-hour and weekly limit usage reported in response headers, and which credential made the call. For Antigravity accounts, per-group 5-hour and weekly quota snapshots polled in the background every 5 minutes and stored in `quota_snapshots`. A Claude or Codex account without a weekly reading for 30 minutes gets a background check of its weekly limit, stored in the same table.
 
 Request and response bodies are never read or stored.
 
@@ -131,7 +131,7 @@ The recorded chart identifies early weekly resets and the API value served betwe
 
 **Weekly limits** shows Claude, Codex and each Antigravity quota group on one chart. Select a subscription to isolate it. Choose **1 h** or **24 h** to see small changes. The vertical scale adapts to the visible values. Hollow dots mark saved readings. Steps hold the last value until another reading or a reset. When an account is reset early, the line drops where its new cycle began. If the provider does not report when that was, the line drops at the live check and the legend says so. The filled dot shows the live check. The legend shows the last change and the time of the last saved reading.
 
-Claude and Codex readings come from response headers. The plugin polls Antigravity every five minutes. The chart uses the last reading from each account in each 15-minute interval, so a successful refresh can leave the line unchanged. Use outside CPA can affect the next reading.
+Claude and Codex readings come from response headers. When an account has had no reading for 30 minutes, the plugin asks the provider for its weekly limit, so early resets and use outside CPA appear without traffic. It waits longer after an error or when the provider asks it to, and reports an account after three failures in a row. Credentials with their own proxy are not checked in the background. The plugin polls Antigravity every five minutes. The chart uses the last reading from each account in each 15-minute interval, so a successful refresh can leave the line unchanged. Use outside CPA can affect the next reading.
 
 **Weekly outlook and 5-hour history** shows quota points used per hour over 1, 3, 6 and 24 hours within the current cycle. If the 56-day query fails, the dashboard still calculates recent rates from the weekly chart. **Usual by now** shows median usage at this point in the cycle. **Would hit limit** counts how many past weeks would use up today's remaining quota if you repeated the usage recorded after this point. Both figures show how many comparable weeks they use, starting with the first one.
 
@@ -139,7 +139,7 @@ The short-window bars show sampled peaks over seven days. The estimate at reset 
 
 **Week** shows the past seven days and projects the next seven with dashed lines. The dashboard estimates each account's rate from the available readings in its current cycle, up to 24 hours. It holds accounts with only a live reading at their current usage until reset. The legend shows how much history each estimate uses and flags partial data. Short samples can exaggerate the effect of a single request. If a refresh fails, the chart uses the last available history and shows its timestamp.
 
-The page asks CPA to call each provider's usage endpoint with the account's token (`/v8/management/requests/api-call`), so tokens never reach the browser. It checks when the view opens and every 5 minutes. CPA renews Claude and Codex tokens when it proxies a request, not on these calls, so an idle account can show "Token expired" until its next proxied request.
+The page asks CPA to call each provider's usage endpoint with the account's token (`/v8/management/requests/api-call`), so tokens never reach the browser. It checks when the view opens and every 5 minutes. CPA renews Claude and Codex tokens in the background and when it proxies a request, not on these calls, so an account whose renewal failed can show "Token expired".
 
 **Requests** lists recent upstream calls in reverse chronological order or sorted by cost, latency, or tokens, filtered by all shared filters plus outcome (`all`, `ok`, `failed`). Expanding a row shows its metadata, token breakdown, and cost without showing prompt or response text.
 

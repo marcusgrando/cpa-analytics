@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -383,7 +384,12 @@ func (qp *quotaPoller) recordError(err error) {
 }
 
 func (qp *quotaPoller) listAntigravityCredentials() ([]pluginapi.HostAuthFileEntry, error) {
-	raw, err := qp.host.Call(pluginabi.MethodHostAuthList, []byte("{}"))
+	return listCredentials(qp.host, "antigravity")
+}
+
+// listCredentials returns the enabled, file-backed credentials of the providers.
+func listCredentials(host Host, providers ...string) ([]pluginapi.HostAuthFileEntry, error) {
+	raw, err := host.Call(pluginabi.MethodHostAuthList, []byte("{}"))
 	if err != nil {
 		return nil, err
 	}
@@ -398,23 +404,46 @@ func (qp *quotaPoller) listAntigravityCredentials() ([]pluginapi.HostAuthFileEnt
 		if f.Disabled || f.RuntimeOnly || strings.TrimSpace(f.AuthIndex) == "" {
 			continue
 		}
-		if strings.EqualFold(strings.TrimSpace(f.Provider), "antigravity") {
+		if slices.Contains(providers, strings.ToLower(strings.TrimSpace(f.Provider))) {
 			out = append(out, f)
 		}
 	}
 	return out, nil
 }
 
-type antigravityCredential struct {
+// readCredential returns the OAuth fields of one credential. The token stays in
+// memory for the call that needs it: never log or store it.
+func readCredential(host Host, authIndex string) (oauthCredential, error) {
+	var cred oauthCredential
+	req, err := json.Marshal(pluginapi.HostAuthGetRequest{AuthIndex: authIndex})
+	if err != nil {
+		return cred, err
+	}
+	raw, err := host.Call(pluginabi.MethodHostAuthGet, req)
+	if err != nil {
+		return cred, fmt.Errorf("host.auth.get: %w", err)
+	}
+	var resp pluginapi.HostAuthGetResponse
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return cred, fmt.Errorf("decode host.auth.get: %w", err)
+	}
+	if err := json.Unmarshal(resp.JSON, &cred); err != nil {
+		return cred, fmt.Errorf("decode credential json: %w", err)
+	}
+	return cred, nil
+}
+
+type oauthCredential struct {
 	AccessToken string `json:"access_token"`
 	ProjectID   string `json:"project_id"`
+	AccountID   string `json:"account_id"`
 	ProxyURL    string `json:"proxy_url"`
 	Expired     string `json:"expired"`
 	Timestamp   int64  `json:"timestamp"`
 	ExpiresIn   int64  `json:"expires_in"`
 }
 
-func (c antigravityCredential) isExpired(now time.Time) bool {
+func (c oauthCredential) isExpired(now time.Time) bool {
 	if s := strings.TrimSpace(c.Expired); s != "" {
 		if ts, err := time.Parse(time.RFC3339Nano, s); err == nil && !ts.IsZero() {
 			return !ts.After(now)
@@ -429,27 +458,16 @@ func (c antigravityCredential) isExpired(now time.Time) bool {
 }
 
 type httpStatusError struct {
-	code int
+	code       int
+	retryAfter string
 }
 
 func (e httpStatusError) Error() string { return fmt.Sprintf("HTTP %d", e.code) }
 
 func (qp *quotaPoller) pollAccount(entry pluginapi.HostAuthFileEntry) ([]store.QuotaSnapshot, error) {
-	reqRaw, err := json.Marshal(pluginapi.HostAuthGetRequest{AuthIndex: entry.AuthIndex})
+	cred, err := readCredential(qp.host, entry.AuthIndex)
 	if err != nil {
 		return nil, err
-	}
-	raw, err := qp.host.Call(pluginabi.MethodHostAuthGet, reqRaw)
-	if err != nil {
-		return nil, fmt.Errorf("host.auth.get: %w", err)
-	}
-	var authResp pluginapi.HostAuthGetResponse
-	if err := json.Unmarshal(raw, &authResp); err != nil {
-		return nil, fmt.Errorf("decode host.auth.get: %w", err)
-	}
-	var cred antigravityCredential
-	if err := json.Unmarshal(authResp.JSON, &cred); err != nil {
-		return nil, fmt.Errorf("decode credential json: %w", err)
 	}
 	if strings.TrimSpace(cred.ProxyURL) != "" {
 		return nil, nil // host.http.do does not apply per-credential proxy_url
