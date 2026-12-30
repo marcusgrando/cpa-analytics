@@ -1,7 +1,6 @@
 package query
 
 import (
-	"cmp"
 	"database/sql"
 	"fmt"
 	"math"
@@ -362,9 +361,7 @@ type polledReq struct {
 // with each group's requests, using the same cycle, refill and early-reset
 // rules as weeklyCycles. For Antigravity, only the two primary groups (gemini
 // and claude-and-gpt) are walked so Gemini sub-buckets (like gemini-4-argon)
-// are not split out from Gemini in Plans, Burn, or Leftover. Checks of idle
-// Claude and Codex accounts stay out, since weeklyCycles already builds those
-// accounts' cycles from response headers.
+// are not split out from Gemini in Plans, Burn, or Leftover.
 func polledWeeklyCycles(db querier, f Filter, table *pricing.Table, measureFrom int64) ([]weeklyCycle, error) {
 	where, args := snapshotFilterWhere(f, f.From.UnixMilli(), f.To.UnixMilli())
 	snapRows, err := db.Query(`SELECT auth_index, provider, group_id, group_label, recorded_at, used_pct, reset_at
@@ -867,8 +864,10 @@ func limitReadings(db *sql.DB, f Filter, short bool) (HistoryResult, error) {
 		}
 
 		snapWhere, snapArgs := snapshotFilterWhere(f, start, f.To.UnixMilli())
+		// Versions 0.9.0 and 0.9.1 also stored checks of Claude and Codex
+		// accounts, whose history comes from response headers.
 		snapRows, err := q.Query(`SELECT auth_index, provider, group_id, group_label, recorded_at, used_pct, reset_at
-			FROM quota_snapshots WHERE window_kind = ? AND `+snapWhere+`
+			FROM quota_snapshots WHERE window_kind = ? AND lower(provider) = 'antigravity' AND `+snapWhere+`
 			ORDER BY auth_index, lower(provider), group_id, recorded_at, id`, append([]any{kind}, snapArgs...)...)
 		if err != nil {
 			return fmt.Errorf("limit history snapshots: %w", err)
@@ -909,18 +908,10 @@ func limitReadings(db *sql.DB, f Filter, short bool) (HistoryResult, error) {
 			for _, sn := range clean {
 				points = append(points, HistoryPoint{T: sn.at, WeeklyPct: sn.pct, WeeklyReset: sn.reset.Int64})
 			}
-			// Checks of an idle Claude or Codex account have no group and join
-			// the account's header readings.
-			at := slices.IndexFunc(res.Accounts, func(a HistoryAccount) bool {
-				return a.AuthIndex == s.acct && strings.EqualFold(a.Provider, s.provider) && a.Group == s.gid
+			res.Accounts = append(res.Accounts, HistoryAccount{
+				AuthIndex: s.acct, Provider: s.provider, Group: s.gid, GroupLabel: s.label,
+				Points: slices.Clip(lastPerBucket(points, bucketOf)),
 			})
-			if at < 0 {
-				at = len(res.Accounts)
-				res.Accounts = append(res.Accounts, HistoryAccount{AuthIndex: s.acct, Provider: s.provider, Group: s.gid, GroupLabel: s.label})
-			}
-			points = append(points, res.Accounts[at].Points...)
-			slices.SortStableFunc(points, func(a, b HistoryPoint) int { return cmp.Compare(a.T, b.T) })
-			res.Accounts[at].Points = slices.Clip(lastPerBucket(points, bucketOf))
 		}
 		return nil
 	})

@@ -8,7 +8,6 @@ import (
 	"math"
 	"net/http"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -387,13 +386,9 @@ func (qp *quotaPoller) recordError(err error) {
 	}
 }
 
+// listAntigravityCredentials returns the enabled, file-backed credentials.
 func (qp *quotaPoller) listAntigravityCredentials() ([]pluginapi.HostAuthFileEntry, error) {
-	return listCredentials(qp.host, "antigravity")
-}
-
-// listCredentials returns the enabled, file-backed credentials of the providers.
-func listCredentials(host Host, providers ...string) ([]pluginapi.HostAuthFileEntry, error) {
-	raw, err := host.Call(pluginabi.MethodHostAuthList, []byte("{}"))
+	raw, err := qp.host.Call(pluginabi.MethodHostAuthList, []byte("{}"))
 	if err != nil {
 		return nil, err
 	}
@@ -408,7 +403,7 @@ func listCredentials(host Host, providers ...string) ([]pluginapi.HostAuthFileEn
 		if f.Disabled || f.RuntimeOnly || strings.TrimSpace(f.AuthIndex) == "" {
 			continue
 		}
-		if slices.Contains(providers, strings.ToLower(strings.TrimSpace(f.Provider))) {
+		if strings.EqualFold(strings.TrimSpace(f.Provider), "antigravity") {
 			out = append(out, f)
 		}
 	}
@@ -417,8 +412,8 @@ func listCredentials(host Host, providers ...string) ([]pluginapi.HostAuthFileEn
 
 // readCredential returns the OAuth fields of one credential. The token stays in
 // memory for the call that needs it: never log or store it.
-func readCredential(host Host, authIndex string) (oauthCredential, error) {
-	var cred oauthCredential
+func readCredential(host Host, authIndex string) (antigravityCredential, error) {
+	var cred antigravityCredential
 	req, err := json.Marshal(pluginapi.HostAuthGetRequest{AuthIndex: authIndex})
 	if err != nil {
 		return cred, err
@@ -437,16 +432,15 @@ func readCredential(host Host, authIndex string) (oauthCredential, error) {
 	return cred, nil
 }
 
-type oauthCredential struct {
+type antigravityCredential struct {
 	AccessToken string `json:"access_token"`
 	ProjectID   string `json:"project_id"`
-	AccountID   string `json:"account_id"`
 	ProxyURL    string `json:"proxy_url"`
 	Expired     string `json:"expired"`
 	Timestamp   int64  `json:"timestamp"`
 	ExpiresIn   int64  `json:"expires_in"`
 
-	// Antigravity only, see accountTrack.
+	// See accountTrack.
 	OAuthClient  string `json:"oauth_client"`
 	Unified      bool   `json:"unified"`
 	ClientID     string `json:"client_id"`
@@ -459,7 +453,7 @@ type oauthCredential struct {
 // unused. CPA adds the header to its own calls and to /v8 api-call, but not to
 // host.http.do, so this ports AccountTrackForMetadata from
 // internal/auth/antigravity/constants.go.
-func (c oauthCredential) accountTrack() string {
+func (c antigravityCredential) accountTrack() string {
 	var unified bool
 	switch strings.ToLower(strings.TrimSpace(c.OAuthClient)) {
 	case "unified", "enterprise", "gcp":
@@ -477,7 +471,7 @@ func (c oauthCredential) accountTrack() string {
 	return "consumer"
 }
 
-func (c oauthCredential) isExpired(now time.Time) bool {
+func (c antigravityCredential) isExpired(now time.Time) bool {
 	if s := strings.TrimSpace(c.Expired); s != "" {
 		if ts, err := time.Parse(time.RFC3339Nano, s); err == nil && !ts.IsZero() {
 			return !ts.After(now)
@@ -492,8 +486,7 @@ func (c oauthCredential) isExpired(now time.Time) bool {
 }
 
 type httpStatusError struct {
-	code       int
-	retryAfter string
+	code int
 }
 
 func (e httpStatusError) Error() string { return fmt.Sprintf("HTTP %d", e.code) }
