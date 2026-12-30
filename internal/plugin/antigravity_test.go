@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -21,7 +22,14 @@ type antigravityMockHost struct {
 	summaryBody  func(call int) string
 	logs         []string
 	authToken    string
+	credential   map[string]any // fields besides the token
+	accountTrack string         // the header value that gets real quota groups
 }
+
+// genericQuotaSummary is what Google answers when a credential from CPA's
+// unified sign-in calls without its account track: HTTP 200, one group for all
+// models, and buckets that name no window and look unused.
+const genericQuotaSummary = `{"groups":[{"displayName":"All Models","buckets":[{"remainingFraction":1},{"remainingFraction":1}]}]}`
 
 func (h *antigravityMockHost) Call(method string, req []byte) ([]byte, error) {
 	switch method {
@@ -41,7 +49,9 @@ func (h *antigravityMockHost) Call(method string, req []byte) ([]byte, error) {
 	case pluginabi.MethodHostAuthGet:
 		var r pluginapi.HostAuthGetRequest
 		_ = json.Unmarshal(req, &r)
-		cred, _ := json.Marshal(map[string]string{"access_token": h.authToken})
+		fields := map[string]any{"access_token": h.authToken}
+		maps.Copy(fields, h.credential)
+		cred, _ := json.Marshal(fields)
 		return json.Marshal(pluginapi.HostAuthGetResponse{AuthIndex: r.AuthIndex, JSON: cred})
 	case pluginabi.MethodHostHTTPDo:
 		var r pluginapi.HTTPRequest
@@ -58,6 +68,9 @@ func (h *antigravityMockHost) Call(method string, req []byte) ([]byte, error) {
 			}
 			if r.Headers.Get("User-Agent") != antigravityUserAgent {
 				return json.Marshal(pluginapi.HTTPResponse{StatusCode: http.StatusBadRequest})
+			}
+			if strings.Join(r.Headers.Values("X-Aicode-Account-Track"), ",") != h.accountTrack {
+				return json.Marshal(pluginapi.HTTPResponse{StatusCode: http.StatusOK, Body: []byte(genericQuotaSummary)})
 			}
 			h.mu.Lock()
 			h.summaryCalls++
@@ -209,6 +222,57 @@ func TestAntigravityQuotaPollerFeedsHistoryBurnAndPlans(t *testing.T) {
 		}
 	}
 	host.mu.Unlock()
+}
+
+func TestAntigravityQuotaPollerSendsAccountTrack(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		credential map[string]any
+		track      string
+	}{
+		{"unified sign-in", map[string]any{"oauth_client": "unified"}, "consumer"},
+		{"unified sign-in, business account", map[string]any{"oauth_client": "unified", "account_track": "business"}, "business"},
+		{"unified sign-in, unknown track", map[string]any{"oauth_client": "unified", "account_track": "other"}, "consumer"},
+		{"enterprise client", map[string]any{"oauth_client": " Enterprise "}, "consumer"},
+		{"unified flag", map[string]any{"unified": true}, "consumer"},
+		{"unified client ID", map[string]any{"client_id": antigravityUnifiedClientID}, "consumer"},
+		{"legacy sign-in", nil, ""},
+		{"legacy client overrides the flag", map[string]any{"oauth_client": "consumer", "unified": true, "account_track": "business"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+			host := &antigravityMockHost{
+				authToken:    "token",
+				credential:   tc.credential,
+				accountTrack: tc.track,
+				summaryBody: func(int) string {
+					return `{"groups":[{"displayName":"Gemini Models","buckets":[{"window":"weekly","remainingFraction":0.75,"resetTime":"2026-11-25T14:06:00Z"}]}]}`
+				},
+			}
+			p := New(host)
+			defer p.Close()
+			regReq, _ := json.Marshal(lifecycleRequest{
+				ConfigYAML:    []byte("db_path: " + filepath.Join(t.TempDir(), "ag.db") + "\n"),
+				SchemaVersion: pluginabi.SchemaVersion,
+			})
+			if out := p.Handle(pluginabi.MethodPluginRegister, regReq); !strings.Contains(string(out), `"ok":true`) {
+				t.Fatalf("register failed: %s", out)
+			}
+			p.mu.Lock()
+			qp := p.poller
+			p.mu.Unlock()
+			qp.setClock(func() time.Time { return at })
+			qp.pollAll(nil, 0)
+
+			var hist query.HistoryResult
+			callManagementJSON(t, p, "limit-history", url.Values{
+				"from": {itoa64(at.Add(-time.Hour).UnixMilli())}, "to": {itoa64(at.Add(time.Hour).UnixMilli())},
+			}, &hist)
+			if len(hist.Accounts) != 1 || hist.Accounts[0].Group != "gemini" || len(hist.Accounts[0].Points) != 1 || hist.Accounts[0].Points[0].WeeklyPct != 25 {
+				t.Fatalf("limit-history = %+v, poller = %+v, want one gemini reading at 25%%", hist.Accounts, p.Health().QuotaPoller)
+			}
+		})
+	}
 }
 
 func itoa64(v int64) string {

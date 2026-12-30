@@ -27,6 +27,10 @@ const (
 	antigravityLoadCodeAssistURL = "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
 	antigravityQuotaSummaryURL   = "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
 
+	// antigravityUnifiedClientID is the OAuth client of CPA's unified sign-in
+	// (UnifiedClientID in internal/auth/antigravity/constants.go).
+	antigravityUnifiedClientID = "884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com"
+
 	quotaPollEvery       = 5 * time.Minute
 	quotaTriggerDebounce = 3 * time.Second
 	quotaTriggerMinGap   = 60 * time.Second
@@ -441,6 +445,36 @@ type oauthCredential struct {
 	Expired     string `json:"expired"`
 	Timestamp   int64  `json:"timestamp"`
 	ExpiresIn   int64  `json:"expires_in"`
+
+	// Antigravity only, see accountTrack.
+	OAuthClient  string `json:"oauth_client"`
+	Unified      bool   `json:"unified"`
+	ClientID     string `json:"client_id"`
+	AccountTrack string `json:"account_track"`
+}
+
+// accountTrack returns the X-Aicode-Account-Track value a credential needs, or
+// "" for the older sign-in, which CPA uses without one. When a unified
+// credential omits it, Google answers 200 with a generic group that looks
+// unused. CPA adds the header to its own calls and to /v8 api-call, but not to
+// host.http.do, so this ports AccountTrackForMetadata from
+// internal/auth/antigravity/constants.go.
+func (c oauthCredential) accountTrack() string {
+	var unified bool
+	switch strings.ToLower(strings.TrimSpace(c.OAuthClient)) {
+	case "unified", "enterprise", "gcp":
+		unified = true
+	case "consumer", "legacy":
+	default:
+		unified = c.Unified || strings.TrimSpace(c.ClientID) == antigravityUnifiedClientID
+	}
+	if !unified {
+		return ""
+	}
+	if strings.EqualFold(strings.TrimSpace(c.AccountTrack), "business") {
+		return "business"
+	}
+	return "consumer"
 }
 
 func (c oauthCredential) isExpired(now time.Time) bool {
@@ -490,7 +524,7 @@ func (qp *quotaPoller) pollAccount(entry pluginapi.HostAuthFileEntry) ([]store.Q
 		qp.mu.Unlock()
 	}
 	if project == "" {
-		p, err := qp.fetchAntigravityProject(token)
+		p, err := qp.fetchAntigravityProject(token, cred.accountTrack())
 		if err != nil {
 			return nil, fmt.Errorf("loadCodeAssist: %w", err)
 		}
@@ -506,7 +540,7 @@ func (qp *quotaPoller) pollAccount(entry pluginapi.HostAuthFileEntry) ([]store.Q
 	if project != "" {
 		payload, _ = json.Marshal(map[string]string{"project": project})
 	}
-	body, err := qp.postAntigravity(antigravityQuotaSummaryURL, token, payload)
+	body, err := qp.postAntigravity(antigravityQuotaSummaryURL, token, cred.accountTrack(), payload)
 	if err != nil {
 		var se httpStatusError
 		if errors.As(err, &se) && se.code >= 400 && se.code < 500 {
@@ -519,9 +553,9 @@ func (qp *quotaPoller) pollAccount(entry pluginapi.HostAuthFileEntry) ([]store.Q
 	return parseAntigravityQuotaSummary(body, "antigravity", entry.AuthIndex, qp.currentTime().UnixMilli())
 }
 
-func (qp *quotaPoller) fetchAntigravityProject(token string) (string, error) {
+func (qp *quotaPoller) fetchAntigravityProject(token, track string) (string, error) {
 	payload := []byte(`{"metadata":{"ideType":"ANTIGRAVITY"}}`)
-	body, err := qp.postAntigravity(antigravityLoadCodeAssistURL, token, payload)
+	body, err := qp.postAntigravity(antigravityLoadCodeAssistURL, token, track, payload)
 	if err != nil {
 		return "", err
 	}
@@ -546,16 +580,20 @@ func (qp *quotaPoller) fetchAntigravityProject(token string) (string, error) {
 	return "", nil
 }
 
-func (qp *quotaPoller) postAntigravity(url, token string, body []byte) ([]byte, error) {
+func (qp *quotaPoller) postAntigravity(url, token, track string, body []byte) ([]byte, error) {
+	headers := http.Header{
+		"Authorization": {"Bearer " + token},
+		"Content-Type":  {"application/json"},
+		"User-Agent":    {antigravityUserAgent},
+	}
+	if track != "" {
+		headers.Set("X-Aicode-Account-Track", track)
+	}
 	resp, err := doHostHTTP(qp.host, pluginapi.HTTPRequest{
-		Method: http.MethodPost,
-		URL:    url,
-		Headers: http.Header{
-			"Authorization": {"Bearer " + token},
-			"Content-Type":  {"application/json"},
-			"User-Agent":    {antigravityUserAgent},
-		},
-		Body: body,
+		Method:  http.MethodPost,
+		URL:     url,
+		Headers: headers,
+		Body:    body,
 	}, httpTimeout, qp.stop)
 	if err != nil {
 		return nil, err
