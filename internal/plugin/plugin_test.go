@@ -75,6 +75,29 @@ func TestRegisterDeclaresCapabilities(t *testing.T) {
 	}
 }
 
+// CPA refuses a plugin that declares a newer schema than its own.
+func TestRegisterDeclaresNoNewerSchemaThanTheHost(t *testing.T) {
+	for _, tc := range []struct{ host, want uint32 }{
+		{minHostSchema, minHostSchema},
+		{10, 10}, // CPA v8.0.71
+		{pluginabi.SchemaVersion + 1, pluginabi.SchemaVersion},
+	} {
+		p := New(nil)
+		cfg := "db_path: " + t.TempDir() + "/a.db\n"
+		env := decodeEnvelope(t, p.Handle(pluginabi.MethodPluginRegister, lifecycle(t, tc.host, cfg)))
+		p.Close()
+		var reg struct {
+			SchemaVersion uint32 `json:"schema_version"`
+		}
+		if err := json.Unmarshal(env.Result, &reg); err != nil {
+			t.Fatalf("host schema %d: %v (%+v)", tc.host, err, env.Error)
+		}
+		if reg.SchemaVersion != tc.want {
+			t.Errorf("host schema %d: declared %d, want %d", tc.host, reg.SchemaVersion, tc.want)
+		}
+	}
+}
+
 func TestRegisterRejectsOldHostSchema(t *testing.T) {
 	p := New(nil)
 	defer p.Close()

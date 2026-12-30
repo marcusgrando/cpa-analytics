@@ -1,7 +1,7 @@
 # cpa-analytics: token usage analytics plugin for CLIProxyAPI
 
 Status: implemented (current design). Date: 2026-11-14 (updated 2026-11-22).
-CLIProxyAPI reference: `github.com/router-for-me/CLIProxyAPI/v8`, release `v8.0.71` (commit `bd9c766`), the version in production. File references below point into that tree. The plugin ABI, usage, accounting and interceptor files are identical to `e96d4c4`, where the analysis started.
+CLIProxyAPI reference: `github.com/router-for-me/CLIProxyAPI/v8`, release `v8.1.40` (commit `d7cf8b6`), the version in production. File and line references below point into `v8.0.71` (commit `bd9c766`), where the design was written. The token accounting and limit header rules the plugin ports are the same in both.
 
 ## Why
 
@@ -248,7 +248,7 @@ GitHub releases with `linux/amd64` `.so` and `darwin/arm64` `.dylib` archives, `
 
 - Functional tests drive the plugin through its exported ABI entry point with recorded `usage.handle` and `request.intercept_before` payloads, then query the management routes and assert JSON results against hand-computed expectations.
 - Normalization and pricing get table tests with fixtures for each protocol family (OpenAI chat, OpenAI responses/Codex, Claude, Gemini).
-- The end-to-end smoke test builds stock CPA (`v8.0.71` and `v8.1.23` in CI) from source, loads the plugin, sends two requests through a stub upstream, and checks that a row with the right `client_version` lands in SQLite and that the stub's Codex limit headers reach `limit-burn`. This is also the proof for the two unverified constraints above.
+- The end-to-end smoke test builds stock CPA (`v8.0.71` and `v8.1.40` in CI) from source, loads the plugin, sends two requests through a stub upstream, and checks that a row with the right `client_version` lands in SQLite and that the stub's Codex limit headers reach `limit-burn`. This is also the proof for the two unverified constraints above.
 
 ## Decided by the owner
 
@@ -257,7 +257,7 @@ GitHub releases with `linux/amd64` `.so` and `darwin/arm64` `.dylib` archives, `
 - No request content analysis. Capture client and version, plus the model reported by the upstream.
 - API-rate cost estimate in the first version.
 - No changes to CPA. The plugin works with stock CPA releases so CPA upgrades stay routine. An upstream PR adding `TokenBreakdown` and `UserAgent` to the plugin usage record was considered and rejected for that reason. Consequences: the plugin keeps its own port of the accounting rules and reads `User-Agent` through the request interceptor.
-- Target host: CPA `v8.0.71`, plugin ABI schema 10.
+- Target host: CPA `v8.1.40`, plugin ABI schema 16. The plugin registers with the lower of its own schema and the host's, because CPA refuses a plugin that declares a newer one. That keeps it loading on older hosts and after a CPA rollback.
 - Limits view (2026-11-15, updated 2026-11-22): pooled subscription limits per account, like T3 Code's Limits page. Live checks go from the browser through CPA's `api-call`, so tokens stay in CPA and per-credential proxies apply. For idle Claude and Codex accounts the backend checks the weekly limit itself (decided 2026-12-25, see "Idle Claude and Codex accounts"). For Antigravity, because its generation responses carry no limit headers, the backend polls `retrieveUserQuotaSummary` via `host.auth.list`, `host.auth.get`, and `host.http.do` to build weekly history in `quota_snapshots` (skipping credentials with `proxy_url`, `runtime_only`, or expired tokens, relying on CPA's proactive background refresh).
 - Limit history (2026-11-15): the plugin keeps the limit snapshot each response reports in its headers, and the dashboard prices each point of the weekly limit to show when a provider changes it. Rejected: response interceptors, which receive bodies with no opt-out, run per stream chunk and sit in the delivery path. Not chosen: snapshots taken by the dashboard page from the Limits view, which would record only while the page is open.
 - Previous-period comparison on the totals and total input as the default drift measure (2026-11-15). Alerts were deferred.

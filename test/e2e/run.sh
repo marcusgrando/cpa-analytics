@@ -10,7 +10,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 CACHE=${CPA_ANALYTICS_CACHE:-$HOME/.cache/cpa-analytics}
 CPA_SRC=${CPA_SRC:-$CACHE/CLIProxyAPI${CPA_TAG:+-$CPA_TAG}}
-CPA_TAG=${CPA_TAG:-v8.0.71}
+CPA_TAG=${CPA_TAG:-v8.1.40}
 WORK=$CACHE/build/e2e
 CPA_PORT=${CPA_PORT:-18318}
 STUB_PORT=${STUB_PORT:-18319}

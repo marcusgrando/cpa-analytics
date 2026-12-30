@@ -103,7 +103,7 @@ func TestUsageJoinsUserAgentByTrace(t *testing.T) {
 
 // CPA's Claude executor reports output_tokens with thinking included, the
 // thinking count in ReasoningTokens, and a total of input, cache and output
-// (helps.parseClaudeUsageNode at v8.0.71). The values below are what CPA hands
+// (helps.parseClaudeUsageNode at v8.1.40). The values below are what CPA hands
 // the plugin for a Claude Code call with extended thinking.
 func TestClaudeThinkingCallIsClassified(t *testing.T) {
 	p, path := startPlugin(t)

@@ -2,7 +2,7 @@
 
 A [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) plugin that records token usage per request and shows it in a dashboard inside the CPA management center. It answers one question first: when input or output tokens per request go up, was it your client upgrade or the model and provider?
 
-It runs in-process as a CPA C ABI plugin and needs no CPA changes. It builds against the CPA v8.0.71 SDK. CI runs the plugin on stock CPA v8.0.71 and v8.1.23. Releases support Linux x86_64 and macOS arm64.
+It runs in-process as a CPA C ABI plugin and needs no CPA changes. It builds against the CPA v8.1.40 SDK. CI runs the plugin on stock CPA v8.0.71 and v8.1.40. Releases support Linux x86_64 and macOS arm64.
 
 ## What it records
 
@@ -193,8 +193,8 @@ make test      # go vet, go test -race and dashboard tests with Bun
 make lib       # library for this machine, in ~/.cache/cpa-analytics/dist
 make build     # linux/amd64 .so built in golang:1.26-bookworm with Docker
 make package   # linux/amd64 release zip and checksums.txt
-make e2e       # two requests through stock CPA v8.0.71 to a local stub
-CPA_TAG=v8.1.23 make e2e  # same test on the newer host
+make e2e       # two requests through stock CPA v8.1.40 to a local stub
+CPA_TAG=v8.0.71 make e2e  # same test on the oldest tested host
 ```
 
 The library needs cgo, so each platform builds on its own OS. `GO_IMAGE` overrides the toolchain image for `make build`. It must stay on Debian bookworm so the library needs no newer glibc than the CPA image ships.

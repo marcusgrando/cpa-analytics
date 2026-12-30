@@ -1,7 +1,7 @@
 // Package accounting splits raw upstream token counters into non-overlapping
 // buckets.
 //
-// It is a port of CLIProxyAPI sdk/cliproxy/usage/accounting.go at tag v8.0.71
+// It is a port of CLIProxyAPI sdk/cliproxy/usage/accounting.go at tag v8.1.40
 // (EnsureTokenBreakdownForProvider and its helpers). CPA computes the same
 // breakdown internally but does not pass it to plugins. When upgrading CPA,
 // diff that file against the tag above and port any rule change here.

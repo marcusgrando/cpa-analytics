@@ -23,7 +23,7 @@ const (
 	// antigravityUserAgent matches the Antigravity Hub User-Agent of the pinned
 	// CPA tag (internal/misc/antigravity_version.go) so Google returns every
 	// model group in retrieveUserQuotaSummary.
-	antigravityUserAgent         = "antigravity/hub/2.29.0 (aidev_client; os_type=darwin; arch=arm64; cl=1013060670)"
+	antigravityUserAgent         = "antigravity/hub/2.40.0 (aidev_client; os_type=darwin; arch=arm64; cl=1042482837)"
 	antigravityLoadCodeAssistURL = "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
 	antigravityQuotaSummaryURL   = "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
 

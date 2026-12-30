@@ -1926,9 +1926,9 @@ const LIMIT_PROVIDERS = [
   { id: 'kimi', name: 'Kimi' },
 ];
 const CLAUDE_HEADERS = { 'anthropic-beta': 'oauth-2025-04-20' };
-// The User-Agent CPA v8.0.71 sends as Antigravity Hub. Google leaves newer
+// The User-Agent CPA v8.1.40 sends as Antigravity Hub. Google leaves newer
 // model groups out of the answer for older clients.
-const ANTIGRAVITY_HEADERS = { 'Content-Type': 'application/json', 'User-Agent': 'antigravity/hub/2.29.0 (aidev_client; os_type=darwin; arch=arm64; cl=1013060670)' };
+const ANTIGRAVITY_HEADERS = { 'Content-Type': 'application/json', 'User-Agent': 'antigravity/hub/2.40.0 (aidev_client; os_type=darwin; arch=arm64; cl=1042482837)' };
 // A plan rarely changes, so each account's profile/tier is read once per page load.
 const claudeProfiles = new Map();
 const antigravityPlans = new Map();

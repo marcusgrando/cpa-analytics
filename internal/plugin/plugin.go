@@ -413,7 +413,8 @@ func (p *Plugin) register(raw []byte) ([]byte, error) {
 	p.startQuotaPollers()
 	p.startPrune()
 	return json.Marshal(registration{
-		SchemaVersion: pluginabi.SchemaVersion,
+		// CPA refuses a plugin that declares a newer schema than its own.
+		SchemaVersion: min(req.SchemaVersion, pluginabi.SchemaVersion),
 		Metadata:      metadata(),
 		Capabilities: capabilities{
 			UsagePlugin:                      true,

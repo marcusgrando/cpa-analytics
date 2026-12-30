@@ -30,7 +30,7 @@ CLIProxyAPI (CPA) analytics plugin: a Go `c-shared` library loaded in-process by
 1. Diff `sdk/cliproxy/usage/accounting.go` and `parseClaudeUsageNode` in `internal/runtime/executor/helps/usage_helpers.go` between the old tag and the new one, and port any rule change into `internal/accounting/accounting.go`. Update the tag named in its package comment.
 2. Bump `github.com/router-for-me/CLIProxyAPI/v8` in `go.mod` and run `go mod tidy`.
 3. Run `go test ./internal/accounting/`. `TestMatchesCPA` compares the port with CPA's own function on random inputs and fails on any divergence.
-4. Update `CPA_TAG` in `test/e2e/run.sh` and run `make e2e`. It proves the TraceID join, the inbound headers and the upstream limit headers against the real host.
+4. Update `CPA_TAG` in `test/e2e/run.sh` and the newest host in `.github/workflows/ci.yml`, then run `make e2e` on both CI hosts. It proves the TraceID join, the inbound headers and the upstream limit headers against the real host.
 5. Check the plugin ABI methods and the `pluginapi` request and response types for changes.
 6. Diff the limit headers CPA reads in `sdk/cliproxy/auth/selector.go` (Claude) and `internal/runtime/executor/helps/codex_quota.go` (Codex), and update `internal/ratelimit` to match. `make e2e` checks that response headers still reach `usage.handle`.
 7. Copy the Antigravity Hub User-Agent the new tag falls back to (`antigravityFallbackVersion` and its changelist in `internal/misc/antigravity_version.go`) into `ANTIGRAVITY_HEADERS` in `internal/web/index.html` and `antigravityUserAgent` in `internal/plugin/antigravity.go`. In the same file, match `accountTrack` and `antigravityUnifiedClientID` to `AccountTrackForMetadata` in CPA's `internal/auth/antigravity/constants.go`.
